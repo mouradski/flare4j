@@ -2,6 +2,7 @@ package dev.mouradski.flare4j.core;
 
 import java.io.IOException;
 import java.math.BigInteger;
+import java.time.Duration;
 
 import org.web3j.protocol.Web3j;
 import org.web3j.protocol.http.HttpService;
@@ -23,10 +24,12 @@ public final class FlareClient implements AutoCloseable {
 
     private final Network network;
     private final Web3j web3j;
+    private final ContractRegistry registry;
 
-    private FlareClient(Network network, Web3j web3j) {
+    private FlareClient(Network network, Web3j web3j, Duration registryCacheTtl) {
         this.network = network;
         this.web3j = web3j;
+        this.registry = new ContractRegistry(this, registryCacheTtl);
     }
 
     /** Connects to a network using its canonical public RPC endpoint. */
@@ -39,13 +42,27 @@ public final class FlareClient implements AutoCloseable {
 
     /** Connects to a network through a custom RPC endpoint (private node, local fork, proxy). */
     public static FlareClient of(Network network, String rpcUrl) {
+        return of(network, rpcUrl, ContractRegistry.DEFAULT_CACHE_TTL);
+    }
+
+    /**
+     * Connects with an explicit lifetime for cached contract-address lookups.
+     *
+     * <p>Flare re-points contract names across protocol upgrades and does not publish how often, so
+     * this is a policy decision rather than a value derived from the protocol. Shorten it if you
+     * would rather pay an extra call than run against a stale address.
+     */
+    public static FlareClient of(Network network, String rpcUrl, Duration registryCacheTtl) {
         if (network == null) {
             throw new Flare4jException("network must not be null");
         }
         if (rpcUrl == null || rpcUrl.isBlank()) {
             throw new Flare4jException("rpcUrl must not be blank");
         }
-        return new FlareClient(network, Web3j.build(new HttpService(rpcUrl)));
+        if (registryCacheTtl == null || registryCacheTtl.isNegative()) {
+            throw new Flare4jException("registryCacheTtl must not be null or negative");
+        }
+        return new FlareClient(network, Web3j.build(new HttpService(rpcUrl)), registryCacheTtl);
     }
 
     public Network network() {
@@ -55,6 +72,16 @@ public final class FlareClient implements AutoCloseable {
     /** The underlying Web3j instance, for calls the SDK does not wrap yet. */
     public Web3j web3j() {
         return web3j;
+    }
+
+    /**
+     * Resolves contract addresses by name.
+     *
+     * <p>Every Flare contract other than the registry itself is looked up here at runtime. Nothing
+     * is hardcoded, because the protocol re-points names across upgrades.
+     */
+    public ContractRegistry registry() {
+        return registry;
     }
 
     /** Chain id reported by the endpoint. */
