@@ -36,11 +36,11 @@ import dev.mouradski.flare4j.core.Amount;
  * @param decimals             signed number of decimals declared by the feed
  * @param lastUpdatedBlockTime timestamp of the block in which the feed was last written
  */
-public record FeedValue(String feedId, BigInteger value, int decimals, Instant lastUpdatedBlockTime) {
+public record FeedValue(FeedId feedId, BigInteger value, int decimals, Instant lastUpdatedBlockTime) {
 
     public FeedValue {
-        if (feedId == null || feedId.isBlank()) {
-            throw new IllegalArgumentException("feedId must not be blank");
+        if (feedId == null) {
+            throw new IllegalArgumentException("feedId must not be null");
         }
         if (value == null) {
             throw new IllegalArgumentException("value must not be null");

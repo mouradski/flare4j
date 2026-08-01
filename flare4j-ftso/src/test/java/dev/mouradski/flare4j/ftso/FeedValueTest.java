@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 class FeedValueTest {
 
     private static FeedValue feed(long value, int decimals) {
-        return new FeedValue("FLR/USD", BigInteger.valueOf(value), decimals, Instant.now());
+        return new FeedValue(WellKnownFeeds.FLR_USD, BigInteger.valueOf(value), decimals, Instant.now());
     }
 
     @Test
@@ -57,7 +57,7 @@ class FeedValueTest {
     @DisplayName("blockTimeLag measures the block clock, not the price age")
     void blockTimeLagIsAboutTheBlockClock() {
         Instant twoMinutesAgo = Instant.now().minusSeconds(120);
-        FeedValue v = new FeedValue("FLR/USD", BigInteger.TEN, 2, twoMinutesAgo);
+        FeedValue v = new FeedValue(WellKnownFeeds.FLR_USD, BigInteger.TEN, 2, twoMinutesAgo);
         assertTrue(v.blockTimeLag().toSeconds() >= 119);
     }
 
@@ -80,8 +80,10 @@ class FeedValueTest {
     @Test
     @DisplayName("rejects incomplete readings rather than carrying nulls")
     void rejectsIncompleteReadings() {
-        assertThrows(IllegalArgumentException.class, () -> new FeedValue(" ", BigInteger.ONE, 2, Instant.now()));
-        assertThrows(IllegalArgumentException.class, () -> new FeedValue("FLR/USD", null, 2, Instant.now()));
-        assertThrows(IllegalArgumentException.class, () -> new FeedValue("FLR/USD", BigInteger.ONE, 2, null));
+        assertThrows(IllegalArgumentException.class, () -> new FeedValue(null, BigInteger.ONE, 2, Instant.now()));
+        assertThrows(
+                IllegalArgumentException.class, () -> new FeedValue(WellKnownFeeds.FLR_USD, null, 2, Instant.now()));
+        assertThrows(
+                IllegalArgumentException.class, () -> new FeedValue(WellKnownFeeds.FLR_USD, BigInteger.ONE, 2, null));
     }
 }

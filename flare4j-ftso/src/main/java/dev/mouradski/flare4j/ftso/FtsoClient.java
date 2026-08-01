@@ -16,14 +16,21 @@ public interface FtsoClient {
     /**
      * Reads a single feed.
      *
-     * @param feedId the feed identifier, as a 21-byte hex string
+     * @throws UnsupportedFeedException if the feed is a custom one, which FtsoV2 does not serve
      */
-    FeedValue getFeedById(String feedId);
+    FeedValue getFeedById(FeedId feedId);
 
     /**
-     * Reads several feeds in one call. Cheaper than looping over {@link #getFeedById(String)}.
+     * Reads several feeds in one call.
+     *
+     * <p><b>All or nothing.</b> Unlike the contract registry, which degrades per element, FtsoV2
+     * reverts the entire call if any single id is unreadable, wherever it sits in the list. One
+     * typo loses every result, so validate before batching.
      *
      * @return values in the same order as the requested ids
      */
-    List<FeedValue> getFeedsById(List<String> feedIds);
+    List<FeedValue> getFeedsById(List<FeedId> feedIds);
+
+    /** Every feed the connected network currently serves. */
+    List<FeedId> supportedFeeds();
 }
