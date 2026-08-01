@@ -1,5 +1,6 @@
 package dev.mouradski.flare4j.ftso;
 
+import java.math.BigInteger;
 import java.util.List;
 
 /**
@@ -7,16 +8,19 @@ import java.util.List;
  *
  * <p>Two feed families exist. Block-latency feeds update every block (~1.8s) and are the ones you
  * want for a plain price read. Anchor (Scaling) feeds are published once per 90s voting epoch and
- * come with a Merkle proof, for when the value has to be provable on chain.
+ * come with a Merkle proof, for when the value has to be provable on chain. This interface covers
+ * block-latency feeds; anchor feeds land with issue FLARE-17.
  *
- * <p>Implementation lands in issue FLARE-15 (block-latency) and FLARE-17 (anchor feeds).
+ * <p>Every method here is a read. Nothing is signed and no value is ever attached to a call.
  */
 public interface FtsoClient {
 
     /**
      * Reads a single feed.
      *
+     * @throws FeedNotFoundException if the network does not serve this feed
      * @throws UnsupportedFeedException if the feed is a custom one, which FtsoV2 does not serve
+     * @throws FeeRequiredException if reading the feed would cost money
      */
     FeedValue getFeedById(FeedId feedId);
 
@@ -24,13 +28,31 @@ public interface FtsoClient {
      * Reads several feeds in one call.
      *
      * <p><b>All or nothing.</b> Unlike the contract registry, which degrades per element, FtsoV2
-     * reverts the entire call if any single id is unreadable, wherever it sits in the list. One
-     * typo loses every result, so validate before batching.
+     * reverts the entire call if any single id is unreadable, wherever it sits in the list. One bad
+     * id loses every result, so validate before batching.
+     *
+     * <p>All values in the batch share one timestamp, which is the block time of the read rather
+     * than a per-feed update time.
      *
      * @return values in the same order as the requested ids
      */
     List<FeedValue> getFeedsById(List<FeedId> feedIds);
 
-    /** Every feed the connected network currently serves. */
+    /**
+     * Every feed the connected network currently serves.
+     *
+     * <p>Read this rather than assuming a feed exists: the catalogue differs between networks and
+     * changes over time. Do not treat a position in this list as an on-chain feed index — the two
+     * are not aligned.
+     */
     List<FeedId> supportedFeeds();
+
+    /**
+     * What reading this feed would cost, in wei.
+     *
+     * <p>Zero for every feed at the time of writing, on both Coston2 and Flare. It is not a
+     * constant though: the protocol's default fee is one wei and cannot be set to zero, so a
+     * category that is not explicitly configured would become chargeable.
+     */
+    BigInteger calculateFee(FeedId feedId);
 }

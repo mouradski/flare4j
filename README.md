@@ -6,15 +6,20 @@ runtime contract resolution, without leaving the JVM.
 [![build](https://github.com/mouradski/flare4j/actions/workflows/build.yml/badge.svg)](https://github.com/mouradski/flare4j/actions/workflows/build.yml)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 
-> **Status: early scaffold.** The module layout, network configuration and amount handling are in
-> place and tested. The FTSO and FDC clients are interfaces awaiting implementation. Not yet
-> published to Maven Central. Expect the API to move.
+> **Status: early.** Contract resolution and FTSO block-latency price feeds work and are verified
+> against the live Coston2 testnet. FDC is still an interface. Not yet published to Maven Central.
+> Expect the API to move.
 
 ## Why
 
 The Flare Developer Hub ships guides for JavaScript, Python, Rust and Go. The official SDK,
 `@flarenetwork/flare-tx-sdk`, is Node-only. There is no comfortable way to read a Flare oracle feed
 from a Java service — which is what a lot of fintech, insurance and trading backends actually run.
+
+flare4j is the first JVM implementation of the Flare *protocols* — FTSO, FDC, contract resolution.
+Other JVM libraries do reach Flare (Tangem's Kotlin SDK, forestfish, Finja), but they stop at the
+EVM network layer: none of them resolves the contract registry, encodes a feed id, or reads a
+price feed.
 
 ## Scope
 
@@ -54,23 +59,53 @@ try (FlareClient flare = FlareClient.of(Network.COSTON2)) {
 }
 ```
 
-Reading a price feed is the next milestone:
+Reading a price feed:
 
 ```java
-// Not implemented yet — this is the target API.
-FeedValue flr = flare.ftso().getFeedById(FeedId.FLR_USD);
-BigDecimal price = flr.asBigDecimal();
-if (flr.isOlderThan(Duration.ofMinutes(5))) { /* too stale to act on */ }
+try (FlareClient flare = FlareClient.of(Network.COSTON2)) {
+    FtsoClient ftso = DefaultFtsoClient.of(flare);
+
+    FeedValue flr = ftso.getFeedById(WellKnownFeeds.FLR_USD);
+    System.out.println(flr.asBigDecimal());        // 0.00618041
+
+    // One call, several feeds. All or nothing: one bad id reverts the lot.
+    ftso.getFeedsById(List.of(WellKnownFeeds.BTC_USD, WellKnownFeeds.ETH_USD))
+        .forEach(v -> System.out.println(v.feedId() + " " + v.asBigDecimal()));
+}
+```
+
+Real output from Coston2, showing why no scale can be hardcoded:
+
+```
+FEED            PRICE (USD)   DECIMALS
+BTC/USD            62533.21          2
+ETH/USD            1834.445          3
+XRP/USD            1.053292          6
+USDC/USD           0.999924          6
+USDT/USD           0.999250          6
+```
+
+Resolving a contract, if you need one this SDK does not wrap yet:
+
+```java
+String fdcHub = flare.registry().addressOf("FdcHub");   // raises on an unknown name
 ```
 
 ## Design rules
 
-- **No hardcoded contract addresses.** Flare resolves everything through the ContractRegistry at
-  runtime; only the registry address itself is stable per network.
-- **No `double`, ever.** Prices and balances go through `BigInteger` and `BigDecimal`. A feed value
-  is a `(value, decimals)` pair and the scaling is exact.
-- **Freshness is part of the answer.** A `FeedValue` always carries its timestamp, because a price
-  without an age is not safe to act on.
+- **No hardcoded contract addresses.** Everything resolves through the ContractRegistry at runtime.
+  Its own address is the single exception, and it is identical on all four networks.
+- **No `double`, ever.** Prices go through `BigInteger` and `BigDecimal`. A feed value is a
+  `(value, decimals)` pair, `decimals` is signed, and the scaling is exact.
+- **A missing name never passes silently.** The registry answers an unknown name with the zero
+  address rather than reverting, and calling the zero address succeeds with empty data — so the
+  check happens at resolution time.
+- **The FTSO timestamp is not the age of the price.** It is the block time of the last write,
+  identical across every feed in that block. The SDK deliberately offers no staleness guard built
+  on it, because such a guard reports a frozen feed as perfectly fresh.
+- **Reads never attach value.** The FTSO getters are `payable`, but they are called through
+  `eth_call` with nothing attached. If a feed ever became chargeable the SDK raises rather than
+  paying on your behalf.
 - **Unit tests never touch the network.** Integration tests run against Coston2 under a separate
   Maven profile, so a flaky testnet cannot break a pull request.
 
@@ -80,17 +115,22 @@ if (flr.isOlderThan(Duration.ofMinutes(5))) { /* too stale to act on */ }
 mvn clean verify
 ```
 
-Requires JDK 21. Run the example, which prints the network catalogue and reads Coston2's head
-block:
+Requires JDK 21. Run the price example against Coston2:
 
 ```bash
 mvn install -DskipTests && mvn -q -pl flare4j-examples exec:java
 ```
 
+Integration tests hit the live testnet and are excluded from the default build:
+
+```bash
+mvn verify -Pintegration
+```
+
 ## Roadmap
 
-1. ContractRegistry resolution
-2. FTSO block-latency feeds and a typed feed-id catalogue
+1. ~~ContractRegistry resolution~~ — done
+2. ~~FTSO block-latency feeds and typed feed ids~~ — done
 3. FTSO anchor feeds with Merkle proof verification
 4. WNat reads
 5. FDC attestation reads
