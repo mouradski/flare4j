@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/mouradski/flare4j/security/advisories/new
+    about: Report privately. Please do not open a public issue.
+  - name: Flare Developer Hub
+    url: https://dev.flare.network
+    about: Questions about the Flare protocol itself rather than this SDK.

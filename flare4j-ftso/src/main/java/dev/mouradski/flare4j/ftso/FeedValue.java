@@ -1,10 +1,11 @@
 package dev.mouradski.flare4j.ftso;
 
-import dev.mouradski.flare4j.core.Amount;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.Duration;
 import java.time.Instant;
+
+import dev.mouradski.flare4j.core.Amount;
 
 /**
  * One reading of an FTSO price feed.

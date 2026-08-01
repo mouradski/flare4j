@@ -37,6 +37,5 @@ public final class NetworkInfoExample {
         }
     }
 
-    private NetworkInfoExample() {
-    }
+    private NetworkInfoExample() {}
 }

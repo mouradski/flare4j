@@ -2,6 +2,7 @@ package dev.mouradski.flare4j.core;
 
 import java.io.IOException;
 import java.math.BigInteger;
+
 import org.web3j.protocol.Web3j;
 import org.web3j.protocol.http.HttpService;
 

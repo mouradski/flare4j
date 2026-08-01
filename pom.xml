@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<project xmlns="http://maven.apache.org/POM/4.0.0"
-         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
 
   <groupId>dev.mouradski.flare4j</groupId>
@@ -28,12 +26,6 @@
     </developer>
   </developers>
 
-  <scm>
-    <connection>scm:git:https://github.com/mouradski/flare4j.git</connection>
-    <developerConnection>scm:git:git@github.com:mouradski/flare4j.git</developerConnection>
-    <url>https://github.com/mouradski/flare4j</url>
-  </scm>
-
   <modules>
     <module>flare4j-core</module>
     <module>flare4j-contracts</module>
@@ -41,6 +33,12 @@
     <module>flare4j-fdc</module>
     <module>flare4j-examples</module>
   </modules>
+
+  <scm>
+    <connection>scm:git:https://github.com/mouradski/flare4j.git</connection>
+    <developerConnection>scm:git:git@github.com:mouradski/flare4j.git</developerConnection>
+    <url>https://github.com/mouradski/flare4j</url>
+  </scm>
 
   <properties>
     <maven.compiler.release>21</maven.compiler.release>
@@ -53,6 +51,8 @@
     <compiler.plugin.version>3.13.0</compiler.plugin.version>
     <surefire.plugin.version>3.5.2</surefire.plugin.version>
     <failsafe.plugin.version>3.5.2</failsafe.plugin.version>
+    <spotless.plugin.version>2.44.5</spotless.plugin.version>
+    <palantir.format.version>2.68.0</palantir.format.version>
   </properties>
 
   <dependencyManagement>
@@ -108,6 +108,7 @@
   </dependencies>
 
   <build>
+
     <pluginManagement>
       <plugins>
         <plugin>
@@ -127,6 +128,47 @@
         </plugin>
       </plugins>
     </pluginManagement>
+    <plugins>
+      <!--
+        Formatting is enforced, not suggested: spotless:check runs as part of verify,
+        so CI fails on an unformatted tree. Run mvn spotless:apply to fix.
+      -->
+      <plugin>
+        <groupId>com.diffplug.spotless</groupId>
+        <artifactId>spotless-maven-plugin</artifactId>
+        <version>${spotless.plugin.version}</version>
+        <configuration>
+          <java>
+            <palantirJavaFormat>
+              <version>${palantir.format.version}</version>
+            </palantirJavaFormat>
+            <removeUnusedImports />
+            <importOrder>
+              <order>java,javax,,dev.mouradski</order>
+            </importOrder>
+            <trimTrailingWhitespace />
+            <endWithNewline />
+          </java>
+          <pom>
+            <sortPom>
+              <expandEmptyElements>false</expandEmptyElements>
+              <spaceBeforeCloseEmptyElement>true</spaceBeforeCloseEmptyElement>
+              <nrOfIndentSpace>2</nrOfIndentSpace>
+              <sortDependencies>none</sortDependencies>
+              <sortPlugins>none</sortPlugins>
+              <sortModules>false</sortModules>
+            </sortPom>
+          </pom>
+        </configuration>
+        <executions>
+          <execution>
+            <goals>
+              <goal>check</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
   </build>
 
   <profiles>

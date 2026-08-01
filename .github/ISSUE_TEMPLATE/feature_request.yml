@@ -1,0 +1,40 @@
+name: Feature request
+description: Propose something the SDK should be able to do
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do
+      description: Describe the goal, not the solution you have in mind.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed API
+      description: What would the Java code look like from a caller's point of view?
+      render: java
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - FTSO (price feeds)
+        - FDC (attestations)
+        - Contract resolution
+        - WNat
+        - Build, packaging or docs
+        - Other
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Scope check
+      options:
+        - label: This does not require the SDK to sign transactions or handle private keys
+          required: true

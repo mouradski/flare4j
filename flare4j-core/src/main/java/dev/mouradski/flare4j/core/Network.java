@@ -94,11 +94,10 @@ public enum Network {
         return Arrays.stream(values())
                 .filter(n -> n.chainId == chainId)
                 .findFirst()
-                .orElseThrow(() -> new Flare4jException(
-                        "Chain id " + chainId + " is not a Flare network. Known ids: "
-                                + Arrays.stream(values())
-                                        .map(n -> n.name() + "=" + n.chainId)
-                                        .reduce((a, b) -> a + ", " + b)
-                                        .orElse("")));
+                .orElseThrow(() -> new Flare4jException("Chain id " + chainId + " is not a Flare network. Known ids: "
+                        + Arrays.stream(values())
+                                .map(n -> n.name() + "=" + n.chainId)
+                                .reduce((a, b) -> a + ", " + b)
+                                .orElse("")));
     }
 }

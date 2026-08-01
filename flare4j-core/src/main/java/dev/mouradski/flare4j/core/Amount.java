@@ -15,8 +15,7 @@ public final class Amount {
     /** Native tokens (FLR, SGB, C2FLR, CFLR) and WNat all use 18 decimals. */
     public static final int NATIVE_DECIMALS = 18;
 
-    private Amount() {
-    }
+    private Amount() {}
 
     /** Converts a native amount (e.g. {@code 1.5} FLR) to wei. */
     public static BigInteger toWei(BigDecimal nativeAmount) {

@@ -1,0 +1,55 @@
+name: Bug report
+description: Something behaves incorrectly
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you expected, and what you got instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: The smallest snippet or command that shows the problem.
+      render: java
+    validations:
+      required: true
+
+  - type: dropdown
+    id: network
+    attributes:
+      label: Network
+      options:
+        - Coston2 (testnet)
+        - Coston (testnet)
+        - Flare (mainnet)
+        - Songbird
+        - Not network-related
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: flare4j version
+      placeholder: 0.1.0-SNAPSHOT, or a commit sha
+    validations:
+      required: true
+
+  - type: input
+    id: java
+    attributes:
+      label: JDK
+      placeholder: output of java -version
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Stack trace or output
+      render: shell
