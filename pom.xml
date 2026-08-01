@@ -44,15 +44,15 @@
     <maven.compiler.release>21</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 
-    <web3j.version>5.0.0</web3j.version>
-    <slf4j.version>2.0.16</slf4j.version>
-    <junit.version>5.12.2</junit.version>
+    <web3j.version>6.0.0</web3j.version>
+    <slf4j.version>2.0.18</slf4j.version>
+    <junit.version>6.1.2</junit.version>
 
-    <compiler.plugin.version>3.13.0</compiler.plugin.version>
-    <surefire.plugin.version>3.5.2</surefire.plugin.version>
-    <failsafe.plugin.version>3.5.2</failsafe.plugin.version>
-    <spotless.plugin.version>2.44.5</spotless.plugin.version>
-    <palantir.format.version>2.68.0</palantir.format.version>
+    <compiler.plugin.version>3.15.0</compiler.plugin.version>
+    <surefire.plugin.version>3.5.6</surefire.plugin.version>
+    <failsafe.plugin.version>3.5.6</failsafe.plugin.version>
+    <spotless.plugin.version>3.9.0</spotless.plugin.version>
+    <palantir.format.version>2.96.0</palantir.format.version>
   </properties>
 
   <dependencyManagement>
