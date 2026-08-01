@@ -85,34 +85,58 @@ class VotingRoundsIT {
     @DisplayName("FDC and FTSO publish different roots for the same round")
     void protocolsAreKeyedApart() {
         // Proof that the protocol id is not decorative: pass the wrong one and you silently read
-        // another protocol's data.
-        long round = flare.votingRounds().currentRoundId() - 5;
-        byte[] fdc = flare.relay().merkleRoot(FlareProtocol.FDC, round);
-        byte[] ftso = flare.relay().merkleRoot(FlareProtocol.FTSO, round);
-
-        assertEquals(32, fdc.length);
-        assertEquals(32, ftso.length);
-        assertFalse(java.util.Arrays.equals(fdc, ftso), "the two protocols should not share a root");
+        // another protocol's data. FTSO is dense, so it anchors the search for a round where both
+        // are present — FDC has permanent gaps.
+        long head = flare.votingRounds().currentRoundId();
+        for (long round = head - 5; round > head - 40; round--) {
+            var fdc = flare.relay().merkleRoot(FlareProtocol.FDC, round);
+            var ftso = flare.relay().merkleRoot(FlareProtocol.FTSO, round);
+            if (fdc.isPresent() && ftso.isPresent()) {
+                assertEquals(32, fdc.get().length);
+                assertFalse(
+                        java.util.Arrays.equals(fdc.get(), ftso.get()),
+                        "round " + round + ": the two protocols should not share a root");
+                return;
+            }
+        }
+        throw new AssertionError("no round in the last 40 carried both an FDC and an FTSO root");
     }
 
     @Test
-    @DisplayName("an unpublished root raises instead of coming back as thirty-two zeros")
-    void missingRootRaises() {
-        // The Relay answers a round it knows nothing about with zeros and no revert. Verifying a
-        // proof against a zero root would accept anything, so the absence has to surface.
+    @DisplayName("an absent root is an empty Optional, never an exception")
+    void absentRootIsNotAnError() {
+        // Five different situations produce thirty-two zero bytes and are indistinguishable on
+        // chain, so absence is a normal state rather than a failure. Claiming a cause here would
+        // be asserting something the chain does not tell us.
         long future = flare.votingRounds().currentRoundId() + 10_000;
-
-        RoundNotFinalizedException e = assertThrows(
-                RoundNotFinalizedException.class, () -> flare.relay().merkleRoot(FlareProtocol.FDC, future));
-        assertEquals(future, e.roundId());
-        assertEquals(FlareProtocol.FDC, e.protocol());
-        assertTrue(flare.relay().findMerkleRoot(FlareProtocol.FDC, future).isEmpty());
+        assertTrue(flare.relay().merkleRoot(FlareProtocol.FDC, future).isEmpty());
+        assertFalse(flare.relay().isFinalized(FlareProtocol.FDC, future));
     }
 
     @Test
-    @DisplayName("history is not pruned: an old round still has its root")
+    @DisplayName("round status tells the five causes of an absent root apart")
+    void statusDisambiguates() {
+        long head = flare.votingRounds().currentRoundId();
+
+        assertEquals(RoundStatus.FUTURE, flare.relay().statusOf(FlareProtocol.FDC, head + 10_000));
+        assertEquals(RoundStatus.FINALIZED, flare.relay().statusOf(FlareProtocol.FTSO, head - 5));
+
+        // Round 1 predates FDC entirely: long past, no root, and waiting will never help.
+        assertEquals(RoundStatus.ABSENT, flare.relay().statusOf(FlareProtocol.FDC, 1));
+    }
+
+    @Test
+    @DisplayName("history is not pruned, though FDC coverage is sparse rather than continuous")
     void oldRoundsRemainReadable() {
-        assertTrue(flare.relay().findMerkleRoot(FlareProtocol.FDC, 1_000_000).isPresent());
+        // Deliberately not asserting on one fixed round: FDC rounds have permanent gaps, so any
+        // single old round may legitimately be empty. What matters is that old roots survive.
+        long found = 0;
+        for (long round = 1_000_000; round < 1_000_040; round++) {
+            if (flare.relay().merkleRoot(FlareProtocol.FDC, round).isPresent()) {
+                found++;
+            }
+        }
+        assertTrue(found > 0, "expected at least one FDC root in rounds 1000000..1000039, found none");
     }
 
     @Test

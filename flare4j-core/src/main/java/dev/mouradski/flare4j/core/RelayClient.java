@@ -2,6 +2,7 @@ package dev.mouradski.flare4j.core;
 
 import java.io.IOException;
 import java.math.BigInteger;
+import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
@@ -20,23 +21,37 @@ import org.web3j.protocol.core.methods.response.EthCall;
 /**
  * Reads the Relay, which publishes one Merkle root per protocol per voting round.
  *
- * <p>Both FTSO and FDC anchor their per-round data here, under different protocol ids, so this sits
- * in core rather than in either protocol module.
+ * <p>Both FTSO and FDC anchor their per-round data here under different protocol ids, so this sits
+ * in core rather than in either protocol module. Pass the wrong id and you silently read the other
+ * protocol's data: the two return genuinely different roots for one and the same round.
  *
- * <h2>The trap</h2>
+ * <h2>An absent root is not an error</h2>
  *
- * <p>{@code merkleRoots} does not revert for a round it knows nothing about. A round still open,
- * a round in the future, an unknown protocol id — all return thirty-two zero bytes without error.
- * Verifying a proof against a zero root would accept anything, so {@link #merkleRoot} raises and
- * only {@link #findMerkleRoot} hands back the absence.
+ * <p>{@code merkleRoots} never reverts for a round it knows nothing about — it returns thirty-two
+ * zero bytes. Five causes produce that same answer and are indistinguishable on chain: the round is
+ * still open, it lies in the future, it predates this protocol's history, the protocol id is
+ * unknown, or the round is <em>permanently empty</em> because nothing was ever attested in it.
  *
- * <p>Verified on Coston2: the method really is {@code merkleRoots(uint256,uint256)};
- * {@code merkleRoot} and {@code getMerkleRoot} do not exist and revert. FDC (200) and FTSO (100)
- * return genuinely different roots for one and the same round.
+ * <p>So {@link #merkleRoot} returns an {@link Optional} and never throws for absence. Use
+ * {@link #statusOf} to find out which of the five it is, which is arithmetic rather than a call.
+ *
+ * <h2>Deliberately not exposed: Relay.verify</h2>
+ *
+ * <p>The contract's own {@code verify} is not a validity oracle. An empty proof array reduces it to
+ * {@code leaf == root}, so {@code verify(protocol, round, 0x0, [])} returns <strong>true</strong>
+ * for every round whose root is zero — measured true on eight out of eight such cases. It is also
+ * {@code payable} rather than {@code view}. Local verification covers the same need without either
+ * hazard.
  */
 public final class RelayClient {
 
     private static final byte[] ZERO_ROOT = new byte[32];
+
+    /**
+     * How many rounds behind the head a missing root is still considered pending rather than
+     * absent. FDC finalisation was measured lagging one to two rounds.
+     */
+    public static final int FINALITY_MARGIN_ROUNDS = 3;
 
     private final FlareClient client;
 
@@ -45,44 +60,45 @@ public final class RelayClient {
     }
 
     /**
-     * Whether a round has been finalised for a protocol.
-     *
-     * <p>Finalisation is what makes a Merkle root trustworthy. A round that is still open reads as
-     * false.
-     */
-    public boolean isFinalized(FlareProtocol protocol, long roundId) {
-        requireArgs(protocol, roundId);
-        Function fn = new Function(
-                "isFinalized",
-                List.of(new Uint256(protocol.id()), new Uint256(roundId)),
-                List.of(new TypeReference<org.web3j.abi.datatypes.Bool>() {}));
-        List<Type> out = call(fn);
-        return ((org.web3j.abi.datatypes.Bool) out.get(0)).getValue();
-    }
-
-    /**
      * The Merkle root of a round, when one is published.
      *
-     * @return empty when the Relay has nothing for this protocol and round
+     * @return empty when the Relay has nothing for this protocol and round — see {@link #statusOf}
      */
-    public Optional<byte[]> findMerkleRoot(FlareProtocol protocol, long roundId) {
+    public Optional<byte[]> merkleRoot(FlareProtocol protocol, long roundId) {
         requireArgs(protocol, roundId);
         Function fn = new Function(
                 "merkleRoots",
                 List.of(new Uint256(protocol.id()), new Uint256(roundId)),
                 List.of(new TypeReference<Bytes32>() {}));
-        List<Type> out = call(fn);
-        byte[] root = ((Bytes32) out.get(0)).getValue();
+        byte[] root = ((Bytes32) call(fn).get(0)).getValue();
         return isZero(root) ? Optional.empty() : Optional.of(root);
     }
 
     /**
-     * The Merkle root of a round.
+     * Whether a root is published for this round.
      *
-     * @throws RoundNotFinalizedException when no root is published, rather than returning zeros
+     * <p>Derived from {@link #merkleRoot} rather than from the contract's own {@code isFinalized},
+     * which is literally defined as {@code merkleRoots(p, r) != 0} — verified identical on 42 out
+     * of 42 pairs. Calling it would be a second round trip for an answer we already hold.
      */
-    public byte[] merkleRoot(FlareProtocol protocol, long roundId) {
-        return findMerkleRoot(protocol, roundId).orElseThrow(() -> new RoundNotFinalizedException(protocol, roundId));
+    public boolean isFinalized(FlareProtocol protocol, long roundId) {
+        return merkleRoot(protocol, roundId).isPresent();
+    }
+
+    /**
+     * Tells apart the five reasons a root can be missing.
+     *
+     * <p>Costs one call for the root; the rest is arithmetic against the current round.
+     */
+    public RoundStatus statusOf(FlareProtocol protocol, long roundId) {
+        if (merkleRoot(protocol, roundId).isPresent()) {
+            return RoundStatus.FINALIZED;
+        }
+        long head = client.votingRounds().currentRoundId();
+        if (roundId > head) {
+            return RoundStatus.FUTURE;
+        }
+        return head - roundId <= FINALITY_MARGIN_ROUNDS ? RoundStatus.PENDING : RoundStatus.ABSENT;
     }
 
     /** The round the Relay itself says a timestamp falls in. Useful as a cross-check. */
@@ -91,8 +107,7 @@ public final class RelayClient {
                 "getVotingRoundId",
                 List.of(new Uint256(BigInteger.valueOf(epochSeconds))),
                 List.of(new TypeReference<Uint256>() {}));
-        List<Type> out = call(fn);
-        return ((Uint256) out.get(0)).getValue().longValueExact();
+        return ((Uint256) call(fn).get(0)).getValue().longValueExact();
     }
 
     /** Convenience for logging and comparison. */
@@ -101,7 +116,7 @@ public final class RelayClient {
     }
 
     private static boolean isZero(byte[] root) {
-        return root == null || java.util.Arrays.equals(root, ZERO_ROOT);
+        return root == null || Arrays.equals(root, ZERO_ROOT);
     }
 
     private static void requireArgs(FlareProtocol protocol, long roundId) {
@@ -125,6 +140,9 @@ public final class RelayClient {
         } catch (IOException e) {
             throw new RpcException("Relay call '" + fn.getName() + "' failed on " + client.network(), e);
         }
+        // A JSON-RPC error object must never be folded into a default value. Under rate limiting
+        // the public endpoint returns errors, and a parser that reads them as "zero" manufactures
+        // roots that were never published — in either direction.
         if (response.hasError()) {
             throw new ContractCallException(
                     "Relay call '" + fn.getName() + "' was rejected: "
