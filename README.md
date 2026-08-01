@@ -85,6 +85,18 @@ USDC/USD           0.999924          6
 USDT/USD           0.999250          6
 ```
 
+Reading the wrapped native token, which is what FTSO delegation and governance operate on:
+
+```java
+WNatClient wnat = DefaultWNatClient.of(flare);
+
+BigDecimal balance = Amount.fromWei(wnat.balanceOf(address));
+DelegationInfo info = wnat.delegatesOf(address);
+if (info.isDelegating()) {
+    info.delegations().forEach(System.out::println);   // 0xabc… 60%
+}
+```
+
 Resolving a contract, if you need one this SDK does not wrap yet:
 
 ```java
@@ -131,8 +143,8 @@ mvn verify -Pintegration
 
 1. ~~ContractRegistry resolution~~ — done
 2. ~~FTSO block-latency feeds and typed feed ids~~ — done
-3. FTSO anchor feeds with Merkle proof verification
-4. WNat reads
+3. ~~WNat reads and delegation~~ — done
+4. FTSO anchor feeds with Merkle proof verification
 5. FDC attestation reads
 6. Publication to Maven Central
 7. A `quarkus-flare` extension on top
