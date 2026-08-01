@@ -97,6 +97,14 @@ mvn install -DskipTests && mvn -q -pl flare4j-examples exec:java
 6. Publication to Maven Central
 7. A `quarkus-flare` extension on top
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). In short: formatting is enforced by Spotless
+(`mvn spotless:apply`), commit messages follow Conventional Commits, and protocol-facing changes
+have to say how they were verified against a live network.
+
+This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md).
+
 ## Licence
 
 [Apache 2.0](LICENSE)
