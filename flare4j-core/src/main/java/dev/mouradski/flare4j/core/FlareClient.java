@@ -25,11 +25,15 @@ public final class FlareClient implements AutoCloseable {
     private final Network network;
     private final Web3j web3j;
     private final ContractRegistry registry;
+    private final VotingRounds votingRounds;
+    private final RelayClient relay;
 
     private FlareClient(Network network, Web3j web3j, Duration registryCacheTtl) {
         this.network = network;
         this.web3j = web3j;
         this.registry = new ContractRegistry(this, registryCacheTtl);
+        this.votingRounds = new VotingRounds(this);
+        this.relay = new RelayClient(this);
     }
 
     /** Connects to a network using its canonical public RPC endpoint. */
@@ -82,6 +86,20 @@ public final class FlareClient implements AutoCloseable {
      */
     public ContractRegistry registry() {
         return registry;
+    }
+
+    /**
+     * Converts between wall-clock time and voting round ids.
+     *
+     * <p>Shared by FTSO and FDC, which both key their per-round data by the same rounds.
+     */
+    public VotingRounds votingRounds() {
+        return votingRounds;
+    }
+
+    /** Reads the per-round Merkle roots both FTSO and FDC anchor in the Relay. */
+    public RelayClient relay() {
+        return relay;
     }
 
     /** Chain id reported by the endpoint. */
