@@ -51,7 +51,7 @@
     <compiler.plugin.version>3.13.0</compiler.plugin.version>
     <surefire.plugin.version>3.5.2</surefire.plugin.version>
     <failsafe.plugin.version>3.5.2</failsafe.plugin.version>
-    <spotless.plugin.version>2.44.5</spotless.plugin.version>
+    <spotless.plugin.version>3.9.0</spotless.plugin.version>
     <palantir.format.version>2.68.0</palantir.format.version>
   </properties>
 
