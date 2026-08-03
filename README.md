@@ -40,7 +40,6 @@ client, and anything can be broadcast through it.
 | Module | Contents |
 |---|---|
 | `flare4j-core` | Network configuration, RPC client, amount conversions |
-| `flare4j-contracts` | Contract wrappers generated from the official periphery ABIs |
 | `flare4j-ftso` | Flare Time Series Oracle client — price feeds |
 | `flare4j-fdc` | Flare Data Connector client — attestations and Merkle proofs |
 | `flare4j-examples` | Runnable examples, not published |

@@ -17,9 +17,5 @@
       <groupId>dev.mouradski.flare4j</groupId>
       <artifactId>flare4j-core</artifactId>
     </dependency>
-    <dependency>
-      <groupId>dev.mouradski.flare4j</groupId>
-      <artifactId>flare4j-contracts</artifactId>
-    </dependency>
   </dependencies>
 </project>
