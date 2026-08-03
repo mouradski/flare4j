@@ -22,3 +22,9 @@ jobs:
 
       - name: Integration tests against Coston2
         run: mvn -B --no-transfer-progress verify -Pintegration
+        env:
+          # Without this the signing tests skip silently and the job goes green having proven
+          # nothing about the one part of the SDK that can spend. Create the secret with a
+          # throwaway Coston2 account funded from the faucet; until then they still skip, but
+          # the wiring is here rather than missing.
+          FLARE4J_COSTON2_TEST_KEY: ${{ secrets.FLARE4J_COSTON2_TEST_KEY }}

@@ -13,7 +13,14 @@
   <description>Runnable examples — not published to Maven Central</description>
 
   <properties>
+    <!--
+      maven.deploy.skip is inert once the Central plugin is active — it empties
+      maven-deploy-plugin's executions, so nothing reads this. The exclusion that works is
+      excludeArtifacts in the root POM; skipPublishing below is the belt to that pair of braces,
+      and gpg.skip avoids signing artifacts nobody will publish.
+    -->
     <maven.deploy.skip>true</maven.deploy.skip>
+    <gpg.skip>true</gpg.skip>
     <!-- Override on the command line: mvn exec:java -Dexec.mainClass=...FtsoPriceExample -->
     <exec.mainClass>dev.mouradski.flare4j.examples.FtsoPriceExample</exec.mainClass>
   </properties>
@@ -41,6 +48,13 @@
 
   <build>
     <plugins>
+      <plugin>
+        <groupId>org.sonatype.central</groupId>
+        <artifactId>central-publishing-maven-plugin</artifactId>
+        <configuration>
+          <skipPublishing>true</skipPublishing>
+        </configuration>
+      </plugin>
       <plugin>
         <groupId>org.codehaus.mojo</groupId>
         <artifactId>exec-maven-plugin</artifactId>

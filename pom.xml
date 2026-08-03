@@ -53,6 +53,8 @@
     <spotless.plugin.version>3.9.0</spotless.plugin.version>
     <source.plugin.version>3.4.0</source.plugin.version>
     <javadoc.plugin.version>3.12.0</javadoc.plugin.version>
+    <gpg.plugin.version>3.2.8</gpg.plugin.version>
+    <central.plugin.version>0.11.0</central.plugin.version>
     <palantir.format.version>2.96.0</palantir.format.version>
   </properties>
 
@@ -207,6 +209,62 @@
                 </goals>
               </execution>
             </executions>
+          </plugin>
+          <!--
+            GPG signing. The passphrase arrives through MAVEN_GPG_PASSPHRASE and nowhere else:
+            bestPractices=true fails the build if it is configured in the POM or in settings.xml.
+            This plugin version passes batch, loopback pinentry and passphrase-fd itself, so do
+            not copy the gpgArguments block from older tutorials: it targets the 1.x plugin and
+            is redundant here.
+          -->
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-gpg-plugin</artifactId>
+            <version>${gpg.plugin.version}</version>
+            <configuration>
+              <bestPractices>true</bestPractices>
+            </configuration>
+            <executions>
+              <execution>
+                <id>sign-artifacts</id>
+                <goals>
+                  <goal>sign</goal>
+                </goals>
+                <phase>verify</phase>
+              </execution>
+            </executions>
+          </plugin>
+          <!--
+            Publishing to the Central Portal. OSSRH died on 2025-06-30: no
+            distributionManagement, no nexus-staging-maven-plugin, no staging repository to
+            close by hand.
+
+            <extensions>true</extensions> is required, and there must be NO <executions> block —
+            the plugin injects itself into the deploy phase of every module, and wrapping it in
+            executions makes it give up on the whole build.
+
+            autoPublish=false stops at VALIDATED. Nothing is irreversible until someone clicks
+            publish, and Drop cancels without consuming the version number.
+          -->
+          <plugin>
+            <groupId>org.sonatype.central</groupId>
+            <artifactId>central-publishing-maven-plugin</artifactId>
+            <version>${central.plugin.version}</version>
+            <extensions>true</extensions>
+            <configuration>
+              <publishingServerId>central</publishingServerId>
+              <autoPublish>false</autoPublish>
+              <waitUntil>validated</waitUntil>
+              <deploymentName>flare4j ${project.version}</deploymentName>
+              <!--
+                The only mechanism that actually excludes a module. maven.deploy.skip does
+                nothing here: the plugin empties maven-deploy-plugin's executions, so that
+                property no longer steers anything, and examples would ship to Central.
+              -->
+              <excludeArtifacts>
+                <excludeArtifact>flare4j-examples</excludeArtifact>
+              </excludeArtifacts>
+            </configuration>
           </plugin>
         </plugins>
       </build>

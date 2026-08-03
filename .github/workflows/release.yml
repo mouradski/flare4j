@@ -8,9 +8,15 @@ on:
 permissions:
   contents: write
 
-# Builds a tagged commit and publishes a GitHub Release with the jars attached.
-# Publishing to Maven Central is a separate step and lands with issue FLARE-21:
-# it needs a Sonatype account and GPG signing keys that do not exist yet.
+# Publishes to Maven Central through the Central Portal, then creates the GitHub Release.
+#
+# OSSRH (oss.sonatype.org) shut down on 2025-06-30. Anything you read that mentions
+# distributionManagement, nexus-staging-maven-plugin, or closing a staging repository by hand
+# describes the dead process.
+#
+# autoPublish is false in the POM, so this stops at VALIDATED: the deployment then waits for a
+# click on https://central.sonatype.com/publishing/deployments. Nothing is irreversible until
+# that click, and Drop cancels without consuming the version number.
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -23,10 +29,52 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+          # Writes ~/.m2/settings.xml with <server><id>central</id>. server-username and
+          # server-password take the NAMES of environment variables, not values — the values
+          # arrive through the env block on the deploy step.
+          server-id: central
+          server-username: CENTRAL_TOKEN_USERNAME
+          server-password: CENTRAL_TOKEN_PASSWORD
+          # Imports the private key into the runner keyring and removes it in the post step.
+          gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
+          # Deliberately no gpg-passphrase input: it writes a <server><id>gpg.passphrase</id>
+          # into settings.xml, a path maven-gpg-plugin 3.2.8 deprecates and ignores outright
+          # under bestPractices. It would put a secret on the runner disk for nothing.
 
-      - name: Build
-        run: mvn -B --no-transfer-progress clean verify
+      # The tag is the source of truth for humans, the POM for Maven. If they disagree, tag
+      # v0.1.0 would publish some other version and nobody would notice until it was permanent.
+      - name: Tag must match the POM version
+        run: |
+          POM_VERSION=$(mvn -q -B -N help:evaluate -Dexpression=project.version -DforceStdout)
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          echo "pom=$POM_VERSION  tag=$TAG_VERSION"
+          if [ "$POM_VERSION" != "$TAG_VERSION" ]; then
+            echo "::error::POM is at $POM_VERSION but the tag is $GITHUB_REF_NAME"
+            exit 1
+          fi
+          case "$POM_VERSION" in
+            *-SNAPSHOT)
+              echo "::error::A -SNAPSHOT version cannot be released"
+              exit 1
+              ;;
+          esac
 
+      # One command: verify signs, deploy assembles the bundle and uploads it.
+      #
+      # Watch for "Inspecting build with total of 5 modules" and "Installing Central Publishing
+      # features" in the log. If either is missing, <extensions>true</extensions> was not picked
+      # up, Maven is about to attempt an ordinary deploy, and it will fail.
+      - name: Build, sign and publish to Maven Central
+        run: mvn -B --no-transfer-progress -Prelease clean deploy
+        env:
+          CENTRAL_TOKEN_USERNAME: ${{ secrets.CENTRAL_TOKEN_USERNAME }}
+          CENTRAL_TOKEN_PASSWORD: ${{ secrets.CENTRAL_TOKEN_PASSWORD }}
+          # maven-gpg-plugin reads this ahead of every other source and hands it to gpg over a
+          # file descriptor, so it appears neither in ps nor in the Actions log.
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
+
+      # After the deployment on purpose: if Central refuses, no GitHub Release announces a
+      # version that exists nowhere.
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
         with:
