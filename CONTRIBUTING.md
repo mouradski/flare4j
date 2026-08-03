@@ -5,10 +5,14 @@ marked `good first issue` are the easiest way in.
 
 ## Ground rules
 
-**flare4j is read-only by design.** It reads chain state; it does not sign transactions. Pull
-requests that introduce private key handling, transaction signing, or anything that reads a key
-from a config file or environment variable will not be merged as-is. Signing will land eventually,
-but through an external or hardware signer, behind a deliberate design — not incrementally.
+**flare4j never handles key material.** Signing exists, through a `FlareSigner` the caller
+supplies, but no API takes a key and no shipped signer reads one from a file, an environment
+variable or a configuration property. Pull requests adding `fromPrivateKey(String)` or equivalent
+will not be merged — that signature is how keys end up in properties files and log lines. A test
+fails if one appears.
+
+**Anything that can spend belongs in `FlareTransactor`.** Adding a send path elsewhere defeats the
+one property that makes this layer reviewable.
 
 **Never hardcode a contract address.** Flare resolves contracts at runtime through the
 ContractRegistry. Only the registry address itself is stable per network.

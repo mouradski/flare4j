@@ -6,9 +6,10 @@ runtime contract resolution, without leaving the JVM.
 [![build](https://github.com/mouradski/flare4j/actions/workflows/build.yml/badge.svg)](https://github.com/mouradski/flare4j/actions/workflows/build.yml)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 
-> **Status: early.** Contract resolution and FTSO block-latency price feeds work and are verified
-> against the live Coston2 testnet. FDC is still an interface. Not yet published to Maven Central.
-> Expect the API to move.
+> **Status: early.** Contract resolution, FTSO price feeds, WNat and FDC proof verification work and
+> are verified against the live Coston2 testnet. Transaction signing exists but has not been
+> exercised end-to-end on a funded account yet. Not published to Maven Central. Expect the API to
+> move.
 
 ## Why
 
@@ -23,11 +24,16 @@ price feed.
 
 ## Scope
 
-Read-only, deliberately.
+Reads are the bulk of it. Sending transactions is supported, deliberately narrowly.
 
-Everything in this SDK reads chain state. Transaction signing is not implemented and will not be
-bolted on casually: it needs an explicit key-management design, and private keys must never transit
-through the SDK in clear text. When it lands it will delegate to an external or hardware signer.
+**flare4j never holds a key.** There is no API that takes one, and no signer is shipped that reads a
+key from a file, an environment variable or a configuration property. Signing goes through a
+`FlareSigner` you implement or, for the one adapter shipped, a web3j `Credentials` you unlocked
+yourself. Hardware wallets, KMS and vaults plug in through the same interface.
+
+Spending is concentrated in a single type, `FlareTransactor`, so a reviewer can find it by name. Be
+aware this is a convention rather than a barrier: `FlareClient.web3j()` exposes the underlying
+client, and anything can be broadcast through it.
 
 ## Modules
 
@@ -103,6 +109,19 @@ Resolving a contract, if you need one this SDK does not wrap yet:
 String fdcHub = flare.registry().addressOf("FdcHub");   // raises on an unknown name
 ```
 
+Sending a transaction. Note that the key is yours: flare4j takes a signer, never a key.
+
+```java
+FlareSigner signer = CredentialsSigner.of(credentials);   // credentials you unlocked yourself
+GasPolicy policy = GasPolicy.of(300_000, BigInteger.valueOf(5_000_000_000_000L));
+
+FlareTransactor tx = FlareTransactor.using(flare, signer, policy);
+TransactionReceipt receipt = tx.sendAndAwait(call, Duration.ofMinutes(2));
+```
+
+If the response to a broadcast is ever lost, a `BroadcastUncertainException` carries the hash — poll
+it rather than resending, because resending would execute the call twice.
+
 ## Design rules
 
 - **No hardcoded contract addresses.** Everything resolves through the ContractRegistry at runtime.
@@ -144,10 +163,11 @@ mvn verify -Pintegration
 1. ~~ContractRegistry resolution~~ — done
 2. ~~FTSO block-latency feeds and typed feed ids~~ — done
 3. ~~WNat reads and delegation~~ — done
-4. FTSO anchor feeds with Merkle proof verification
-5. FDC attestation reads
-6. Publication to Maven Central
-7. A `quarkus-flare` extension on top
+4. ~~FDC rounds, Merkle verification, fees~~ — done
+5. Transaction signing — written, pending end-to-end validation
+6. FTSO anchor feeds with Merkle proof verification
+7. Publication to Maven Central
+8. A `quarkus-flare` extension on top
 
 ## Contributing
 

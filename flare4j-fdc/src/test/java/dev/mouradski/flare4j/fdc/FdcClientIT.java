@@ -19,6 +19,7 @@ import dev.mouradski.flare4j.core.FlareClient;
 import dev.mouradski.flare4j.core.FlareProtocol;
 import dev.mouradski.flare4j.core.Network;
 import dev.mouradski.flare4j.core.RoundStatus;
+import dev.mouradski.flare4j.core.UnsignedCall;
 
 /**
  * FDC reads against the live Coston2 network.
@@ -100,7 +101,7 @@ class FdcClientIT {
         System.arraycopy(
                 DefaultFdcClient.requestPrefix(AttestationType.EVM_TRANSACTION, SourceId.TEST_ETH), 0, request, 0, 64);
 
-        UnsignedAttestationRequest tx = fdc.prepareSubmission(request);
+        UnsignedCall tx = fdc.prepareSubmission(request);
 
         assertEquals(flare.registry().fdcHub(), tx.to());
         assertEquals(BigInteger.valueOf(1000), tx.valueWei());

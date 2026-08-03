@@ -17,8 +17,12 @@ import org.web3j.protocol.http.HttpService;
  * }
  * }</pre>
  *
- * <p>Read-only. Transaction signing is deliberately out of scope for now — it needs an explicit
- * key-management design, and private keys must never transit through the SDK in clear text.
+ * <p>This client itself only reads. Sending transactions goes through {@link FlareTransactor},
+ * which needs a {@link FlareSigner} you supply — flare4j never holds a key.
+ *
+ * <p>Note that {@link #web3j()} hands back the underlying client, through which anything can be
+ * broadcast. Reading a price and spending money are separated by convention here, not by a
+ * barrier.
  */
 public final class FlareClient implements AutoCloseable {
 

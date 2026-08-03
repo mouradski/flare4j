@@ -29,6 +29,7 @@ import dev.mouradski.flare4j.core.MerkleVerifier;
 import dev.mouradski.flare4j.core.RevertDecoder;
 import dev.mouradski.flare4j.core.RoundStatus;
 import dev.mouradski.flare4j.core.RpcException;
+import dev.mouradski.flare4j.core.UnsignedCall;
 
 /** Reads FDC state over {@code eth_call}, and verifies proofs locally. */
 public final class DefaultFdcClient implements FdcClient {
@@ -84,7 +85,7 @@ public final class DefaultFdcClient implements FdcClient {
     }
 
     @Override
-    public UnsignedAttestationRequest prepareSubmission(byte[] abiEncodedRequest) {
+    public UnsignedCall prepareSubmission(byte[] abiEncodedRequest) {
         requireRequestBytes(abiEncodedRequest);
         BigInteger fee = requestFee(abiEncodedRequest)
                 .orElseThrow(() -> new Flare4jException("This attestation type and source pair is not supported on "
@@ -92,7 +93,7 @@ public final class DefaultFdcClient implements FdcClient {
                         + typeOf(abiEncodedRequest) + " / " + sourceOf(abiEncodedRequest)));
 
         Function fn = new Function("requestAttestation", List.of(new DynamicBytes(abiEncodedRequest)), List.of());
-        return new UnsignedAttestationRequest(
+        return new UnsignedCall(
                 client.registry().fdcHub(), Numeric.hexStringToByteArray(FunctionEncoder.encode(fn)), fee);
     }
 

@@ -4,6 +4,7 @@ import java.math.BigInteger;
 import java.util.Optional;
 
 import dev.mouradski.flare4j.core.RoundStatus;
+import dev.mouradski.flare4j.core.UnsignedCall;
 
 /**
  * Reads the Flare Data Connector.
@@ -71,7 +72,7 @@ public interface FdcClient {
      * @throws dev.mouradski.flare4j.core.Flare4jException if the type and source pair is not
      *     supported on this network, in which case the submission would be rejected on chain
      */
-    UnsignedAttestationRequest prepareSubmission(byte[] abiEncodedRequest);
+    UnsignedCall prepareSubmission(byte[] abiEncodedRequest);
 
     /**
      * Verifies a proof against the round's published root, without a network round trip beyond
