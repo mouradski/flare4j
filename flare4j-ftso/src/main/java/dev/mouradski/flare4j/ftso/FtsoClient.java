@@ -48,6 +48,29 @@ public interface FtsoClient {
     List<FeedId> supportedFeeds();
 
     /**
+     * Verifies an anchor feed reading against its round's published Merkle root, locally.
+     *
+     * <p>Costs one call to read the root and nothing else. Prefer this to the on-chain check: it is
+     * free, exhaustively testable and reaches the same verdict, since both fold the same proof
+     * against the same root.
+     *
+     * @return false if the round has no root, or the proof does not fold to it
+     */
+    boolean verifyAnchorFeed(AnchorFeedProof proof);
+
+    /**
+     * Asks FtsoV2 itself to verify an anchor reading.
+     *
+     * <p>Useful as a parity check against {@link #verifyAnchorFeed}; the two must always agree, and
+     * a disagreement is a bug in this SDK.
+     *
+     * <p>Note the error model, which is the opposite of FDC's: this contract <em>reverts</em> with
+     * {@code merkle proof invalid} rather than returning false. flare4j translates that into a
+     * plain boolean so callers do not have to care which convention a given Flare contract chose.
+     */
+    boolean verifyAnchorFeedOnChain(AnchorFeedProof proof);
+
+    /**
      * What reading this feed would cost, in wei.
      *
      * <p>Zero for every feed at the time of writing, on both Coston2 and Flare. It is not a

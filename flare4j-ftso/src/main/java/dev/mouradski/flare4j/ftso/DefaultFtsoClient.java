@@ -10,12 +10,19 @@ import java.util.Optional;
 import org.web3j.abi.FunctionEncoder;
 import org.web3j.abi.FunctionReturnDecoder;
 import org.web3j.abi.TypeReference;
+import org.web3j.abi.datatypes.Bool;
 import org.web3j.abi.datatypes.DynamicArray;
+import org.web3j.abi.datatypes.DynamicStruct;
 import org.web3j.abi.datatypes.Function;
+import org.web3j.abi.datatypes.StaticStruct;
 import org.web3j.abi.datatypes.Type;
 import org.web3j.abi.datatypes.generated.Bytes21;
+import org.web3j.abi.datatypes.generated.Bytes32;
+import org.web3j.abi.datatypes.generated.Int32;
 import org.web3j.abi.datatypes.generated.Int8;
+import org.web3j.abi.datatypes.generated.Uint16;
 import org.web3j.abi.datatypes.generated.Uint256;
+import org.web3j.abi.datatypes.generated.Uint32;
 import org.web3j.abi.datatypes.generated.Uint64;
 import org.web3j.protocol.core.DefaultBlockParameterName;
 import org.web3j.protocol.core.Response;
@@ -25,6 +32,8 @@ import org.web3j.protocol.core.methods.response.EthCall;
 import dev.mouradski.flare4j.core.ContractCallException;
 import dev.mouradski.flare4j.core.Flare4jException;
 import dev.mouradski.flare4j.core.FlareClient;
+import dev.mouradski.flare4j.core.FlareProtocol;
+import dev.mouradski.flare4j.core.MerkleVerifier;
 import dev.mouradski.flare4j.core.RevertDecoder;
 import dev.mouradski.flare4j.core.RpcException;
 
@@ -147,6 +156,65 @@ public final class DefaultFtsoClient implements FtsoClient {
         @SuppressWarnings("unchecked")
         List<Bytes21> ids = ((DynamicArray<Bytes21>) out.get(0)).getValue();
         return ids.stream().map(b -> FeedId.fromBytes(b.getValue())).toList();
+    }
+
+    @Override
+    public boolean verifyAnchorFeed(AnchorFeedProof proof) {
+        if (proof == null) {
+            throw new Flare4jException("proof must not be null");
+        }
+        // Anchor feeds are anchored under the FTSO protocol id, not FDC's. Passing the wrong one
+        // reads another protocol's root and every proof fails for no visible reason.
+        Optional<byte[]> root = client.relay().merkleRoot(FlareProtocol.FTSO, proof.votingRoundId());
+        if (root.isEmpty()) {
+            return false;
+        }
+        return MerkleVerifier.verify(proof.data().leaf(), proof.merkleProof(), root.get());
+    }
+
+    @Override
+    public boolean verifyAnchorFeedOnChain(AnchorFeedProof proof) {
+        if (proof == null) {
+            throw new Flare4jException("proof must not be null");
+        }
+        Function fn = verifyFeedDataFunction(proof);
+        try {
+            List<Type> out = call(fn, proof.data().feedId());
+            return ((Bool) out.get(0)).getValue();
+        } catch (ContractCallException e) {
+            // This contract reverts on an invalid proof instead of returning false — the opposite
+            // of FdcVerification. A rejection is an answer, not a failure, so it is translated
+            // rather than propagated. Anything else still propagates.
+            if (e.revertReason().filter(r -> r.contains("merkle proof invalid")).isPresent()) {
+                return false;
+            }
+            throw e;
+        }
+    }
+
+    /**
+     * Builds the {@code verifyFeedData} call.
+     *
+     * <p>Package-private so a test can pin that the encoded selector is exactly the one present in
+     * the deployed dispatcher. A selector is the hash of its signature, so a match proves every
+     * field type and their order — and a single wrong type would change it.
+     */
+    static Function verifyFeedDataFunction(AnchorFeedProof proof) {
+        AnchorFeedData d = proof.data();
+        StaticStruct body = new StaticStruct(
+                new Uint32(BigInteger.valueOf(d.votingRoundId())),
+                new Bytes21(d.feedId().toBytes()),
+                new Int32(BigInteger.valueOf(d.value())),
+                new Uint16(BigInteger.valueOf(d.turnoutBips())),
+                new Int8(BigInteger.valueOf(d.decimals())));
+
+        DynamicStruct argument = new DynamicStruct(
+                new DynamicArray<>(
+                        Bytes32.class,
+                        proof.merkleProof().stream().map(Bytes32::new).toList()),
+                body);
+
+        return new Function("verifyFeedData", List.of(argument), List.of(new TypeReference<Bool>() {}));
     }
 
     @Override
