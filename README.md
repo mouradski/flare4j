@@ -7,8 +7,10 @@ runtime contract resolution, without leaving the JVM.
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 
 > **Status: early.** Contract resolution, FTSO price feeds and anchor proofs, WNat, FDC proof
-> verification and transaction signing all work and are verified against the live Coston2 testnet —
-> including a real signed transaction. Not published to Maven Central. Expect the API to move.
+> retrieval and verification, and transaction signing all work and are verified against the live
+> Coston2 testnet — including a real signed transaction, and real FDC proofs fetched from the Data
+> Availability Layer and folded against the Relay's own root. Not published to Maven Central. Expect
+> the API to move.
 
 ## Why
 
@@ -101,6 +103,20 @@ if (info.isDelegating()) {
 }
 ```
 
+Fetching an FDC attestation proof and checking it two ways. The Data Availability Layer is open —
+no credentials — unlike the attestation verifiers at the other end of the cycle:
+
+```java
+DataAvailabilityClient da = DefaultDataAvailabilityClient.of(Network.COSTON2);
+FdcClient fdc = DefaultFdcClient.of(flare);
+
+da.proofFor(votingRound, requestBytes).ifPresent(proof -> {
+    boolean locally = fdc.verify(proof);          // folds the Merkle proof in Java
+    boolean onChain = fdc.verifyOnChain(proof);   // asks FdcVerification the same question
+    // The two must always agree. A disagreement is a bug in this SDK.
+});
+```
+
 Resolving a contract, if you need one this SDK does not wrap yet:
 
 ```java
@@ -135,6 +151,9 @@ it rather than resending, because resending would execute the call twice.
 - **Reads never attach value.** The FTSO getters are `payable`, but they are called through
   `eth_call` with nothing attached. If a feed ever became chargeable the SDK raises rather than
   paying on your behalf.
+- **The same bytes, two opposite rules.** An FDC response is hashed *with* the leading `0x20`
+  offset word a dynamic struct carries, and passed to the contract *without* it. Both are measured
+  against the chain, and both live in one place, because nothing about the bytes says which applies.
 - **Unit tests never touch the network.** Integration tests run against Coston2 under a separate
   Maven profile, so a flaky testnet cannot break a pull request.
 
@@ -162,10 +181,11 @@ mvn verify -Pintegration
 2. ~~FTSO block-latency feeds and typed feed ids~~ — done
 3. ~~WNat reads and delegation~~ — done
 4. ~~FDC rounds, Merkle verification, fees~~ — done
-5. ~~Transaction signing through a caller-supplied signer~~ — done
-6. ~~FTSO anchor feeds with Merkle proof verification~~ — done
-7. Publication to Maven Central
-8. A `quarkus-flare` extension on top
+5. ~~FDC proofs from the Data Availability Layer, verified locally and on chain~~ — done
+6. ~~Transaction signing through a caller-supplied signer~~ — done
+7. ~~FTSO anchor feeds with Merkle proof verification~~ — done
+8. Publication to Maven Central
+9. A `quarkus-flare` extension on top
 
 ## Contributing
 
