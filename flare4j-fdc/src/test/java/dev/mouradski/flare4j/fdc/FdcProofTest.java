@@ -17,8 +17,9 @@ import dev.mouradski.flare4j.core.Flare4jException;
 /**
  * Leaf computation and the static/dynamic encoding guard, on synthetic responses.
  *
- * <p>No real DA Layer response has ever been seen here — fetching one needs an API key — so these
- * pin the encoding rules rather than a producer's output. That limit is deliberate and recorded.
+ * <p>Synthetic responses, so these pin the encoding rules rather than a producer's output. A real
+ * proof from the DA Layer is folded against the live Relay root in {@code DataAvailabilityIT} —
+ * which needs no credentials, contrary to what this file used to say.
  */
 class FdcProofTest {
 
@@ -173,5 +174,58 @@ class FdcProofTest {
         FdcProof proof = new FdcProof(AttestationType.PAYMENT, response, List.of());
         response[100] ^= 0xff;
         assertNotEquals(hexOf(response), hexOf(proof.responseBytes()));
+    }
+
+    @Test
+    @DisplayName("the response cannot be changed through the accessor")
+    void responseBytesAreCopiedOnTheWayOut() {
+        // leaf() is exactly what gets folded against a Merkle root. If the bytes behind it can be
+        // reached, a proof can be verified and then changed — the audit layer checks one thing and
+        // passes on another.
+        FdcProof proof = new FdcProof(
+                AttestationType.CONFIRMED_BLOCK_HEIGHT_EXISTS,
+                staticResponse(AttestationType.CONFIRMED_BLOCK_HEIGHT_EXISTS, 1_413_233L, 10),
+                List.of(new byte[32]));
+        String before = proof.leafHex();
+
+        proof.responseBytes()[0] ^= 0x01;
+
+        assertEquals(before, proof.leafHex(), "mutating what responseBytes() returns must not reach the proof");
+    }
+
+    @Test
+    @DisplayName("the siblings cannot be changed through the accessor")
+    void merkleProofIsDeepCopiedOnTheWayOut() {
+        // List.copyOf freezes the list, not the arrays in it. An immutable list of mutable arrays
+        // is not an immutable proof.
+        byte[] sibling = new byte[32];
+        sibling[7] = 0x42;
+        FdcProof proof = new FdcProof(
+                AttestationType.CONFIRMED_BLOCK_HEIGHT_EXISTS,
+                staticResponse(AttestationType.CONFIRMED_BLOCK_HEIGHT_EXISTS, 1L, 10),
+                List.of(sibling));
+
+        proof.merkleProof().get(0)[7] ^= 0x01;
+
+        assertEquals(0x42, proof.merkleProof().get(0)[7], "mutating a returned sibling must not reach the proof");
+    }
+
+    @Test
+    @DisplayName("the caller keeps no handle on what they passed in")
+    void inputsAreCopiedOnTheWayIn() {
+        byte[] response = staticResponse(AttestationType.CONFIRMED_BLOCK_HEIGHT_EXISTS, 1L, 10);
+        byte[] sibling = new byte[32];
+        List<byte[]> siblings = new java.util.ArrayList<>(List.of(sibling));
+
+        FdcProof proof = new FdcProof(AttestationType.CONFIRMED_BLOCK_HEIGHT_EXISTS, response, siblings);
+        String before = proof.leafHex();
+
+        response[0] ^= 0x01;
+        sibling[0] ^= 0x01;
+        siblings.clear();
+
+        assertEquals(before, proof.leafHex());
+        assertEquals(1, proof.merkleProof().size(), "clearing the caller's list must not empty the proof");
+        assertEquals(0, proof.merkleProof().get(0)[0], "mutating the caller's sibling must not reach the proof");
     }
 }

@@ -19,7 +19,8 @@ public enum Network {
             "FLR",
             "https://flare-api.flare.network/ext/C/rpc",
             "wss://flare-api.flare.network/ext/C/ws",
-            "https://flare-explorer.flare.network"),
+            "https://flare-explorer.flare.network",
+            "https://flr-data-availability.flare.network"),
 
     /** Canary network, used to trial protocol changes before Flare. */
     SONGBIRD(
@@ -27,7 +28,8 @@ public enum Network {
             "SGB",
             "https://songbird-api.flare.network/ext/C/rpc",
             "wss://songbird-api.flare.network/ext/C/ws",
-            "https://songbird-explorer.flare.network"),
+            "https://songbird-explorer.flare.network",
+            "https://sgb-data-availability.flare.network"),
 
     /** dApp testnet. This is the one to develop against. */
     COSTON2(
@@ -35,7 +37,8 @@ public enum Network {
             "C2FLR",
             "https://coston2-api.flare.network/ext/C/rpc",
             "wss://coston2-api.flare.network/ext/C/ws",
-            "https://coston2-explorer.flare.network"),
+            "https://coston2-explorer.flare.network",
+            "https://ctn2-data-availability.flare.network"),
 
     /** Protocol testnet for Songbird. */
     COSTON(
@@ -43,20 +46,29 @@ public enum Network {
             "CFLR",
             "https://coston-api.flare.network/ext/C/rpc",
             "wss://coston-api.flare.network/ext/C/ws",
-            "https://coston-explorer.flare.network");
+            "https://coston-explorer.flare.network",
+            "https://ctn-data-availability.flare.network");
 
     private final long chainId;
     private final String nativeSymbol;
     private final String rpcUrl;
     private final String wsUrl;
     private final String explorerUrl;
+    private final String dataAvailabilityUrl;
 
-    Network(long chainId, String nativeSymbol, String rpcUrl, String wsUrl, String explorerUrl) {
+    Network(
+            long chainId,
+            String nativeSymbol,
+            String rpcUrl,
+            String wsUrl,
+            String explorerUrl,
+            String dataAvailabilityUrl) {
         this.chainId = chainId;
         this.nativeSymbol = nativeSymbol;
         this.rpcUrl = rpcUrl;
         this.wsUrl = wsUrl;
         this.explorerUrl = explorerUrl;
+        this.dataAvailabilityUrl = dataAvailabilityUrl;
     }
 
     public long chainId() {
@@ -78,6 +90,18 @@ public enum Network {
 
     public String explorerUrl() {
         return explorerUrl;
+    }
+
+    /**
+     * Base URL of the Data Availability Layer, which serves finalised attestation responses and
+     * their Merkle proofs.
+     *
+     * <p>Open: a POST with no credentials is answered on all four networks. Do not confuse it with
+     * the attestation <em>verifier</em> servers, which sit at the other end of the cycle, build the
+     * request and its message integrity code, and do require an API key.
+     */
+    public String dataAvailabilityUrl() {
+        return dataAvailabilityUrl;
     }
 
     /** True for the two testnets, which are the only networks safe to experiment on. */

@@ -1,5 +1,6 @@
 package dev.mouradski.flare4j.fdc;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
@@ -11,9 +12,8 @@ import dev.mouradski.flare4j.core.Flare4jException;
 /**
  * An attestation response together with the Merkle proof that places it in a round's tree.
  *
- * <p>flare4j <strong>consumes</strong> a proof; it does not fetch one. The Data Availability Layer
- * requires an API key, so the caller retrieves the JSON themselves and hands over the two fields
- * that matter: the raw response bytes and the sibling hashes.
+ * <p>Built either by {@link DataAvailabilityClient}, which fetches one, or by hand from a proof
+ * obtained elsewhere — the two fields that matter are the raw response bytes and the sibling hashes.
  *
  * <h2>Why the response is kept as raw bytes</h2>
  *
@@ -65,14 +65,46 @@ public record FdcProof(AttestationType type, byte[] responseBytes, List<byte[]> 
         if (merkleProof == null) {
             throw new Flare4jException("merkleProof must not be null; use an empty list for a single-leaf round");
         }
-        merkleProof = List.copyOf(merkleProof);
+        // Deep, not List.copyOf. That copies the list and keeps the caller's arrays, which leaves
+        // them holding a handle to the siblings this proof folds with.
+        List<byte[]> siblings = new ArrayList<>(merkleProof.size());
         for (byte[] sibling : merkleProof) {
             if (sibling == null || sibling.length != 32) {
                 throw new Flare4jException("every proof element is exactly 32 bytes");
             }
+            siblings.add(sibling.clone());
         }
+        merkleProof = List.copyOf(siblings);
         responseBytes = responseBytes.clone();
         requireEncodingMatchesType(type, responseBytes);
+    }
+
+    /**
+     * The encoded response, defensively copied.
+     *
+     * <p>Overrides the accessor a record would generate, which hands out the field itself. Without
+     * this, a proof can be verified and then changed: {@link #leaf()} is exactly what gets folded
+     * against a Merkle root, so an audit or policy layer that inspects a proof and passes it on
+     * would not be passing on what it inspected.
+     */
+    @Override
+    public byte[] responseBytes() {
+        return responseBytes.clone();
+    }
+
+    /**
+     * The sibling hashes, defensively copied.
+     *
+     * <p>The list itself is immutable, but that says nothing about the arrays inside it — the same
+     * time-of-check-to-time-of-use gap as {@link #responseBytes()}, one level down.
+     */
+    @Override
+    public List<byte[]> merkleProof() {
+        List<byte[]> copy = new ArrayList<>(merkleProof.size());
+        for (byte[] sibling : merkleProof) {
+            copy.add(sibling.clone());
+        }
+        return List.copyOf(copy);
     }
 
     /**
