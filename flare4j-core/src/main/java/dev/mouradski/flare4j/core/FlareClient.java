@@ -5,6 +5,7 @@ import java.math.BigInteger;
 import java.time.Duration;
 
 import org.web3j.protocol.Web3j;
+import org.web3j.protocol.exceptions.ClientConnectionException;
 import org.web3j.protocol.http.HttpService;
 
 /**
@@ -110,7 +111,7 @@ public final class FlareClient implements AutoCloseable {
     public long chainId() {
         try {
             return web3j.ethChainId().send().getChainId().longValueExact();
-        } catch (IOException e) {
+        } catch (IOException | ClientConnectionException e) {
             throw new Flare4jException("Failed to read chain id from " + network + " endpoint", e);
         }
     }
@@ -118,7 +119,7 @@ public final class FlareClient implements AutoCloseable {
     public BigInteger blockNumber() {
         try {
             return web3j.ethBlockNumber().send().getBlockNumber();
-        } catch (IOException e) {
+        } catch (IOException | ClientConnectionException e) {
             throw new Flare4jException("Failed to read block number from " + network + " endpoint", e);
         }
     }

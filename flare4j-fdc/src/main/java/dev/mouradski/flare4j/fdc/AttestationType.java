@@ -22,24 +22,26 @@ import dev.mouradski.flare4j.core.Flare4jException;
  * see {@link FdcProof} for why getting it wrong breaks five of the nine types.
  */
 public enum AttestationType {
-    ADDRESS_VALIDITY("AddressValidity", false),
-    BALANCE_DECREASING_TRANSACTION("BalanceDecreasingTransaction", true),
-    CONFIRMED_BLOCK_HEIGHT_EXISTS("ConfirmedBlockHeightExists", true),
-    EVM_TRANSACTION("EVMTransaction", false),
-    PAYMENT("Payment", true),
-    REFERENCED_PAYMENT_NONEXISTENCE("ReferencedPaymentNonexistence", true),
-    WEB2_JSON("Web2Json", false),
-    XRP_PAYMENT("XRPPayment", false),
-    XRP_PAYMENT_NONEXISTENCE("XRPPaymentNonexistence", true);
+    ADDRESS_VALIDITY("AddressValidity", false, "0xf34ef587"),
+    BALANCE_DECREASING_TRANSACTION("BalanceDecreasingTransaction", true, "0x6ec659c7"),
+    CONFIRMED_BLOCK_HEIGHT_EXISTS("ConfirmedBlockHeightExists", true, "0x5e30ebfb"),
+    EVM_TRANSACTION("EVMTransaction", false, "0x58fbe9e1"),
+    PAYMENT("Payment", true, "0xa7a37975"),
+    REFERENCED_PAYMENT_NONEXISTENCE("ReferencedPaymentNonexistence", true, "0xd5772751"),
+    WEB2_JSON("Web2Json", false, "0x0aa05fe3"),
+    XRP_PAYMENT("XRPPayment", false, "0x6a34a7cd"),
+    XRP_PAYMENT_NONEXISTENCE("XRPPaymentNonexistence", true, "0x5c3c8e79");
 
     private final String typeName;
     private final boolean staticResponse;
     private final byte[] id;
+    private final String verifySelector;
 
-    AttestationType(String typeName, boolean staticResponse) {
+    AttestationType(String typeName, boolean staticResponse, String verifySelector) {
         this.typeName = typeName;
         this.staticResponse = staticResponse;
         this.id = Bytes32Names.encode(typeName);
+        this.verifySelector = verifySelector;
     }
 
     /** The exact on-chain name. Case is significant. */
@@ -66,6 +68,22 @@ public enum AttestationType {
      */
     public boolean hasStaticResponse() {
         return staticResponse;
+    }
+
+    /**
+     * Selector of this type's {@code verify*} method on {@code FdcVerification}.
+     *
+     * <p>Read off the deployed implementation on Coston2 and confirmed twice: each appears as a
+     * real {@code PUSH4 … EQ … JUMPI} entry in the dispatcher, and each answered {@code true} for a
+     * genuine Data Availability Layer proof.
+     *
+     * <p>Hardcoded rather than derived, because deriving it means writing out a deeply nested tuple
+     * signature by hand — {@code verifyEVMTransaction} alone is nine levels of parentheses — and a
+     * single wrong word there produces a selector that simply does not dispatch. The signatures are
+     * in {@code DECISIONS.md}; the selectors are what the chain actually answers to.
+     */
+    public String verifySelector() {
+        return verifySelector;
     }
 
     /** Looks a type up by its exact on-chain name. */

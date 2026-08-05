@@ -21,6 +21,7 @@ import org.web3j.abi.datatypes.Utf8String;
 import org.web3j.protocol.core.DefaultBlockParameterName;
 import org.web3j.protocol.core.methods.request.Transaction;
 import org.web3j.protocol.core.methods.response.EthCall;
+import org.web3j.protocol.exceptions.ClientConnectionException;
 
 /**
  * Resolves Flare contract addresses by name, at runtime.
@@ -230,7 +231,7 @@ public final class ContractRegistry {
                     .ethCall(
                             Transaction.createEthCallTransaction(null, ADDRESS, data), DefaultBlockParameterName.LATEST)
                     .send();
-        } catch (IOException e) {
+        } catch (IOException | ClientConnectionException e) {
             throw new RpcException("Registry call '" + fn.getName() + "' failed on " + client.network(), e);
         }
 

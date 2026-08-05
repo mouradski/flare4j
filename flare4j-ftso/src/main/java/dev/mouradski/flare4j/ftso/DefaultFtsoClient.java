@@ -28,6 +28,7 @@ import org.web3j.protocol.core.DefaultBlockParameterName;
 import org.web3j.protocol.core.Response;
 import org.web3j.protocol.core.methods.request.Transaction;
 import org.web3j.protocol.core.methods.response.EthCall;
+import org.web3j.protocol.exceptions.ClientConnectionException;
 
 import dev.mouradski.flare4j.core.ContractCallException;
 import dev.mouradski.flare4j.core.Flare4jException;
@@ -270,7 +271,7 @@ public final class DefaultFtsoClient implements FtsoClient {
                             Transaction.createEthCallTransaction(null, to, FunctionEncoder.encode(fn)),
                             DefaultBlockParameterName.LATEST)
                     .send();
-        } catch (IOException e) {
+        } catch (IOException | ClientConnectionException e) {
             throw new RpcException("FtsoV2 call '" + fn.getName() + "' failed on " + client.network(), e);
         }
 

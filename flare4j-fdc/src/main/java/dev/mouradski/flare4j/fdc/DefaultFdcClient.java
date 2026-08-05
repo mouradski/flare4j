@@ -19,6 +19,7 @@ import org.web3j.crypto.Hash;
 import org.web3j.protocol.core.DefaultBlockParameterName;
 import org.web3j.protocol.core.methods.request.Transaction;
 import org.web3j.protocol.core.methods.response.EthCall;
+import org.web3j.protocol.exceptions.ClientConnectionException;
 import org.web3j.utils.Numeric;
 
 import dev.mouradski.flare4j.core.ContractCallException;
@@ -158,6 +159,48 @@ public final class DefaultFdcClient implements FdcClient {
         }
     }
 
+    @Override
+    public boolean verifyOnChain(FdcProof proof) {
+        if (proof == null) {
+            throw new Flare4jException("proof must not be null");
+        }
+        // Resolved every call, never cached: FdcVerification is a proxy behind an upgradeable
+        // implementation, and the response struct layouts change with it.
+        String to = client.registry().addressOf("FdcVerification");
+
+        EthCall response;
+        try {
+            response = client.web3j()
+                    .ethCall(
+                            Transaction.createEthCallTransaction(null, to, ProofCalldata.encode(proof)),
+                            DefaultBlockParameterName.LATEST)
+                    .send();
+        } catch (IOException | ClientConnectionException e) {
+            throw new RpcException("FdcVerification." + proof.type() + " failed on " + client.network(), e);
+        }
+
+        if (response.hasError()) {
+            // A proof that simply does not hold answers false. A revert means the call never got as
+            // far as folding it: either this SDK built the calldata wrongly, or the response bytes
+            // are not a valid encoding of this type — a truncated dynamic field, or a length that
+            // claims more content than is there. Reporting either as "not proved" would hide the
+            // real fault behind a plausible answer.
+            throw new ContractCallException(
+                    "FdcVerification could not decode a " + proof.type() + " proof. A proof that merely fails to "
+                            + "verify answers false, so a revert means the bytes never reached the fold: either "
+                            + "the calldata was built wrongly, or the response is not a valid encoding of this "
+                            + "type. " + response.getError().getMessage(),
+                    RevertDecoder.reasonOf(response.getError().getData()).orElse(null));
+        }
+
+        String value = response.getValue();
+        if (value == null || value.length() != 66) {
+            throw new RpcException(
+                    "FdcVerification." + proof.type() + " answered with " + value + " rather than a single bool");
+        }
+        return value.endsWith("1");
+    }
+
     // --- transport ------------------------------------------------------------------------------
 
     private List<Type> callFeeConfig(Function fn) {
@@ -169,7 +212,7 @@ public final class DefaultFdcClient implements FdcClient {
                             Transaction.createEthCallTransaction(null, to, FunctionEncoder.encode(fn)),
                             DefaultBlockParameterName.LATEST)
                     .send();
-        } catch (IOException e) {
+        } catch (IOException | ClientConnectionException e) {
             throw new RpcException("FDC call '" + fn.getName() + "' failed on " + client.network(), e);
         }
         if (response.hasError()) {

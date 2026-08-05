@@ -27,6 +27,7 @@ import dev.mouradski.flare4j.core.RpcException;
 public final class DefaultDataAvailabilityClient implements DataAvailabilityClient {
 
     private static final String PROOF_PATH = "/api/v1/fdc/proof-by-request-round-raw";
+    private static final String ROUND_PATH = "/api/v1/fdc/raw?voting_round_id=";
     private static final Duration TIMEOUT = Duration.ofSeconds(30);
 
     private final String baseUrl;
@@ -84,19 +85,8 @@ public final class DefaultDataAvailabilityClient implements DataAvailabilityClie
                 .timeout(TIMEOUT)
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body));
-        if (apiKey != null) {
-            request.header("X-API-KEY", apiKey);
-        }
 
-        HttpResponse<String> response;
-        try {
-            response = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
-        } catch (IOException e) {
-            throw new RpcException("The Data Availability Layer at " + baseUrl + " could not be reached", e);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new Flare4jException("Interrupted while fetching a proof", e);
-        }
+        HttpResponse<String> response = send(request);
 
         int status = response.statusCode();
         if (status == 200) {
@@ -107,12 +97,81 @@ public final class DefaultDataAvailabilityClient implements DataAvailabilityClie
             // that has not finalised, so this is an answer rather than a failure.
             return Optional.empty();
         }
+        throw failureFor(status, response.body());
+    }
+
+    private HttpResponse<String> send(HttpRequest.Builder request) {
+        if (apiKey != null) {
+            request.header("X-API-KEY", apiKey);
+        }
+        try {
+            return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        } catch (IOException e) {
+            throw new RpcException("The Data Availability Layer at " + baseUrl + " could not be reached", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new Flare4jException("Interrupted while talking to the Data Availability Layer", e);
+        }
+    }
+
+    private Flare4jException failureFor(int status, String body) {
         if (status == 401 || status == 403) {
-            throw new Flare4jException("The Data Availability Layer at " + baseUrl + " refused the request ("
+            return new Flare4jException("The Data Availability Layer at " + baseUrl + " refused the request ("
                     + status + "). The public endpoints need no key, so this is either a gated deployment or a "
                     + "wrong key. Note the attestation verifiers are a different service and do require one.");
         }
-        throw new RpcException("The Data Availability Layer answered " + status + ": " + excerpt(response.body()));
+        return new RpcException("The Data Availability Layer answered " + status + ": " + excerpt(body));
+    }
+
+    @Override
+    public List<FdcProof> proofsInRound(long votingRoundId) {
+        if (votingRoundId < 0) {
+            throw new Flare4jException("votingRoundId must not be negative");
+        }
+        HttpResponse<String> response = send(HttpRequest.newBuilder()
+                .uri(URI.create(baseUrl + ROUND_PATH + votingRoundId))
+                .timeout(TIMEOUT)
+                .GET());
+
+        int status = response.statusCode();
+        if (status == 400 || status == 404) {
+            return List.of();
+        }
+        if (status != 200) {
+            throw failureFor(status, response.body());
+        }
+
+        List<FdcProof> proofs = new ArrayList<>();
+        for (String object : splitObjects(response.body())) {
+            proofs.add(parse(object));
+        }
+        return List.copyOf(proofs);
+    }
+
+    /**
+     * Splits a flat JSON array of objects into its elements.
+     *
+     * <p>Depth counting on braces alone is enough because these objects have no nested ones — the
+     * only structure inside is the proof array, which uses brackets.
+     */
+    private static List<String> splitObjects(String json) {
+        List<String> objects = new ArrayList<>();
+        int depth = 0;
+        int start = -1;
+        boolean inString = false;
+        for (int i = 0; i < json.length(); i++) {
+            char c = json.charAt(i);
+            if (c == '"') {
+                inString = !inString;
+            } else if (!inString && c == '{') {
+                if (depth++ == 0) {
+                    start = i;
+                }
+            } else if (!inString && c == '}' && --depth == 0) {
+                objects.add(json.substring(start, i + 1));
+            }
+        }
+        return objects;
     }
 
     // --- reading the answer ---------------------------------------------------------------------

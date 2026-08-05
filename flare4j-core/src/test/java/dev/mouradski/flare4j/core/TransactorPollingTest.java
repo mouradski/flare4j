@@ -53,12 +53,24 @@ class TransactorPollingTest {
     /** Set to false to make eth_sendRawTransaction answer with neither an error nor a hash. */
     private final AtomicReference<Boolean> returnHashOnBroadcast = new AtomicReference<>(true);
 
+    /** Set to make the node answer broadcasts with an HTTP status instead of JSON-RPC. */
+    private final AtomicInteger broadcastHttpStatus = new AtomicInteger(200);
+
     @BeforeEach
     void startNode() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {
             String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             String method = between(body, "\"method\":\"", "\"");
+            if ("eth_sendRawTransaction".equals(method) && broadcastHttpStatus.get() != 200) {
+                broadcastRaw.set(between(body, "\"params\":[\"", "\""));
+                byte[] page = "429 Too Many Requests".getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(broadcastHttpStatus.get(), page.length);
+                try (OutputStream out = exchange.getResponseBody()) {
+                    out.write(page);
+                }
+                return;
+            }
             String id = between(body, "\"id\":", ",");
             String answer = answerFor(method, body, id == null ? "1" : id.trim());
 
@@ -226,5 +238,24 @@ class TransactorPollingTest {
         byte[] raw = Numeric.hexStringToByteArray(broadcastRaw.get());
         assertEquals((byte) 0x02, raw[0], "an EIP-1559 transaction is hashed with its type byte included");
         assertEquals(Numeric.toHexString(Hash.sha3(raw)), thrown.transactionHash());
+    }
+
+    @Test
+    @DisplayName("an HTTP error on the broadcast still says do not resend")
+    void httpErrorOnBroadcastIsStillUncertain() {
+        // web3j signals a non-200 from the node with ClientConnectionException, which extends
+        // RuntimeException and is NOT an IOException. Catching only IOException here let a gateway
+        // 429 or 502 escape raw — with no hash and no warning — while the bytes had already gone
+        // out. A 502 from a load balancer is a far more ordinary failure than a socket timeout.
+        broadcastHttpStatus.set(429);
+
+        BroadcastUncertainException thrown = assertThrows(
+                BroadcastUncertainException.class, () -> transactor().send(someTransfer()));
+
+        assertEquals(
+                Numeric.toHexString(Hash.sha3(Numeric.hexStringToByteArray(broadcastRaw.get()))),
+                thrown.transactionHash(),
+                "the hash to poll must survive an HTTP-level failure");
+        assertTrue(thrown.getMessage().contains("Do NOT resend"));
     }
 }

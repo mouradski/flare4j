@@ -83,4 +83,21 @@ public interface FdcClient {
      * folds to the root.
      */
     boolean verify(FdcProof proof);
+
+    /**
+     * Asks the deployed {@code FdcVerification} contract whether this proof holds.
+     *
+     * <p>The counterpart to {@link #verify(FdcProof)}, which folds the proof locally. Both answer
+     * the same question and must always agree; a disagreement is a bug in this SDK, not a fact
+     * about the chain, which is what makes running them side by side worth the round trip.
+     *
+     * <p>Prefer the local one for anything hot. This exists to settle disputes, to check the SDK
+     * against the contract, and for callers who want the chain's own word before acting on a proof.
+     *
+     * <p><b>{@code false} carries no diagnosis.</b> The contract returns it for a wrong leaf, a
+     * wrong type id, a round that has not finalised and a proof from another round alike — it never
+     * reverts to explain. When it does revert, the calldata was malformed, and that is this SDK's
+     * fault rather than the caller's: it is raised rather than folded into {@code false}.
+     */
+    boolean verifyOnChain(FdcProof proof);
 }

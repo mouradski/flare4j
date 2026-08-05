@@ -17,6 +17,7 @@ import org.web3j.abi.datatypes.generated.Uint256;
 import org.web3j.protocol.core.DefaultBlockParameterName;
 import org.web3j.protocol.core.methods.request.Transaction;
 import org.web3j.protocol.core.methods.response.EthCall;
+import org.web3j.protocol.exceptions.ClientConnectionException;
 
 /**
  * Reads the Relay, which publishes one Merkle root per protocol per voting round.
@@ -137,7 +138,7 @@ public final class RelayClient {
                             Transaction.createEthCallTransaction(null, to, FunctionEncoder.encode(fn)),
                             DefaultBlockParameterName.LATEST)
                     .send();
-        } catch (IOException e) {
+        } catch (IOException | ClientConnectionException e) {
             throw new RpcException("Relay call '" + fn.getName() + "' failed on " + client.network(), e);
         }
         // A JSON-RPC error object must never be folded into a default value. Under rate limiting

@@ -14,6 +14,7 @@ import org.web3j.abi.datatypes.generated.Uint64;
 import org.web3j.protocol.core.DefaultBlockParameterName;
 import org.web3j.protocol.core.methods.request.Transaction;
 import org.web3j.protocol.core.methods.response.EthCall;
+import org.web3j.protocol.exceptions.ClientConnectionException;
 
 /**
  * Converts between wall-clock time and voting round ids.
@@ -104,7 +105,7 @@ public final class VotingRounds {
                     .getBlock()
                     .getTimestamp()
                     .longValueExact());
-        } catch (IOException e) {
+        } catch (IOException | ClientConnectionException e) {
             throw new RpcException("Failed to read the head block from " + client.network(), e);
         }
     }
@@ -144,7 +145,7 @@ public final class VotingRounds {
                             Transaction.createEthCallTransaction(null, to, FunctionEncoder.encode(fn)),
                             DefaultBlockParameterName.LATEST)
                     .send();
-        } catch (IOException e) {
+        } catch (IOException | ClientConnectionException e) {
             throw new RpcException("FlareSystemsManager." + method + " failed on " + client.network(), e);
         }
         if (response.hasError()) {

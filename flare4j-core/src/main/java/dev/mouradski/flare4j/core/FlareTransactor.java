@@ -13,6 +13,7 @@ import org.web3j.protocol.core.DefaultBlockParameterName;
 import org.web3j.protocol.core.methods.request.Transaction;
 import org.web3j.protocol.core.methods.response.EthSendTransaction;
 import org.web3j.protocol.core.methods.response.TransactionReceipt;
+import org.web3j.protocol.exceptions.ClientConnectionException;
 import org.web3j.utils.Numeric;
 
 /**
@@ -133,7 +134,7 @@ public final class FlareTransactor {
             response = client.web3j()
                     .ethSendRawTransaction(Numeric.toHexString(signed))
                     .send();
-        } catch (IOException e) {
+        } catch (IOException | ClientConnectionException e) {
             throw new BroadcastUncertainException(expectedHash, "the response was lost (" + e.getMessage() + ")", e);
         }
 
@@ -225,7 +226,7 @@ public final class FlareTransactor {
                         + response.getError().getMessage());
             }
             return response.getTransactionReceipt();
-        } catch (IOException e) {
+        } catch (IOException | ClientConnectionException e) {
             throw new RpcException("Reading the receipt of " + transactionHash + " failed", e);
         }
     }
@@ -281,7 +282,7 @@ public final class FlareTransactor {
                     .ethGetTransactionCount(signer.address(), DefaultBlockParameterName.PENDING)
                     .send()
                     .getTransactionCount();
-        } catch (IOException e) {
+        } catch (IOException | ClientConnectionException e) {
             throw new RpcException("Reading the nonce of " + signer.address() + " failed", e);
         }
     }
@@ -322,7 +323,7 @@ public final class FlareTransactor {
                 throw new Flare4jException("The node returned no gas estimate for " + call + ". Nothing was signed.");
             }
             return estimate;
-        } catch (IOException e) {
+        } catch (IOException | ClientConnectionException e) {
             throw new RpcException("Estimating gas for " + call + " failed", e);
         }
     }
@@ -335,7 +336,7 @@ public final class FlareTransactor {
                         + response.getError().getMessage());
             }
             return response.getMaxPriorityFeePerGas();
-        } catch (IOException e) {
+        } catch (IOException | ClientConnectionException e) {
             throw new RpcException("Reading the priority fee failed", e);
         }
     }
@@ -381,7 +382,7 @@ public final class FlareTransactor {
                         + "EIP-1559 transactions");
             }
             return baseFee;
-        } catch (IOException e) {
+        } catch (IOException | ClientConnectionException e) {
             throw new RpcException("Reading the base fee failed", e);
         }
     }

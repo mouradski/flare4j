@@ -1,5 +1,6 @@
 package dev.mouradski.flare4j.fdc;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -35,4 +36,16 @@ public interface DataAvailabilityClient {
      *     investigated, and are deliberately not folded into an empty result.
      */
     Optional<FdcProof> proofFor(long votingRoundId, byte[] requestBytes);
+
+    /**
+     * Every attestation finalised in one voting round, with its proof.
+     *
+     * <p>A survey rather than a lookup: useful for seeing which types a round actually carried, and
+     * for exercising a verifier against real data of every shape rather than the one type a testnet
+     * happens to produce most.
+     *
+     * <p>Empty means the round holds nothing — not finalised, or genuinely empty. FDC rounds have
+     * permanent gaps, so an empty round is ordinary.
+     */
+    List<FdcProof> proofsInRound(long votingRoundId);
 }

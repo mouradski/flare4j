@@ -19,6 +19,7 @@ import org.web3j.abi.datatypes.generated.Uint8;
 import org.web3j.protocol.core.DefaultBlockParameterName;
 import org.web3j.protocol.core.methods.request.Transaction;
 import org.web3j.protocol.core.methods.response.EthCall;
+import org.web3j.protocol.exceptions.ClientConnectionException;
 
 /** Reads WNat over {@code eth_call}. Resolves the contract through the registry, never hardcoded. */
 public final class DefaultWNatClient implements WNatClient {
@@ -190,7 +191,7 @@ public final class DefaultWNatClient implements WNatClient {
                             Transaction.createEthCallTransaction(null, to, FunctionEncoder.encode(fn)),
                             DefaultBlockParameterName.LATEST)
                     .send();
-        } catch (IOException e) {
+        } catch (IOException | ClientConnectionException e) {
             throw new RpcException("WNat call '" + fn.getName() + "' failed on " + client.network(), e);
         }
 
