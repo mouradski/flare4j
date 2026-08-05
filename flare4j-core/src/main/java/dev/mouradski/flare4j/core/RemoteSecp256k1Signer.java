@@ -3,6 +3,9 @@ package dev.mouradski.flare4j.core;
 import java.math.BigInteger;
 import java.util.Arrays;
 
+import org.bouncycastle.asn1.ASN1Integer;
+import org.bouncycastle.asn1.ASN1Sequence;
+import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.web3j.crypto.ECDSASignature;
 import org.web3j.crypto.Hash;
 import org.web3j.crypto.Keys;
@@ -159,6 +162,76 @@ public abstract class RemoteSecp256k1Signer implements FlareSigner {
     @Override
     public String toString() {
         return getClass().getSimpleName() + "(" + address() + ")";
+    }
+
+    /**
+     * Decodes a DER signature into {@code (r, s)}.
+     *
+     * <p>The format most backends return. AWS KMS states it outright — "a DER-encoded object as
+     * defined by ANSI X9.62-2005 and RFC 3279 Section 2.2.3" — and GCP KMS and PKCS#11 HSMs answer
+     * the same way. A DER signature is a {@code SEQUENCE} of two {@code INTEGER}s, which is why the
+     * length varies between 70 and 72 bytes: each component drops leading zero bytes, and gains one
+     * back when its high bit is set.
+     *
+     * <p>That variable length is the reason not to slice this by offset. Reading {@code r} as a
+     * fixed 32 bytes from position 4 works most of the time and produces a wrong signature the rest,
+     * which is the worst possible failure rate.
+     */
+    protected static BigInteger[] decodeDerSignature(byte[] der) {
+        if (der == null || der.length == 0) {
+            throw new Flare4jException("The backend returned no signature");
+        }
+        ASN1Sequence sequence;
+        try {
+            sequence = ASN1Sequence.getInstance(der);
+        } catch (RuntimeException e) {
+            throw new Flare4jException("The backend's signature is not valid DER", e);
+        }
+        if (sequence == null || sequence.size() != 2) {
+            throw new Flare4jException("A DER ECDSA signature is a SEQUENCE of exactly two INTEGERs, got "
+                    + (sequence == null ? "nothing" : sequence.size() + " element(s)"));
+        }
+        try {
+            return new BigInteger[] {
+                ASN1Integer.getInstance(sequence.getObjectAt(0)).getValue(),
+                ASN1Integer.getInstance(sequence.getObjectAt(1)).getValue()
+            };
+        } catch (RuntimeException e) {
+            throw new Flare4jException("The two elements of the backend's DER signature are not INTEGERs", e);
+        }
+    }
+
+    /**
+     * Derives the Ethereum address from a DER {@code SubjectPublicKeyInfo}.
+     *
+     * <p>What a KMS hands back when asked for the public half of a key — AWS {@code GetPublicKey},
+     * GCP {@code getPublicKey} after PEM decoding. The address is the last 20 bytes of the
+     * {@code keccak256} of the 64-byte uncompressed point, with the {@code 0x04} prefix byte
+     * excluded from the hash.
+     *
+     * <p>Worth deriving rather than configuring. An address typed into a config file next to a key
+     * id is a chance for the two to disagree, and {@link #sign} would then refuse every
+     * transaction — correctly, but for a reason that looks like a backend fault.
+     */
+    protected static String addressFromDerPublicKey(byte[] subjectPublicKeyInfo) {
+        if (subjectPublicKeyInfo == null || subjectPublicKeyInfo.length == 0) {
+            throw new Flare4jException("The backend returned no public key");
+        }
+        byte[] point;
+        try {
+            point = SubjectPublicKeyInfo.getInstance(subjectPublicKeyInfo)
+                    .getPublicKeyData()
+                    .getBytes();
+        } catch (RuntimeException e) {
+            throw new Flare4jException("The backend's public key is not a valid SubjectPublicKeyInfo", e);
+        }
+        if (point.length != 65 || point[0] != 0x04) {
+            throw new Flare4jException("Expected a 65-byte uncompressed secp256k1 point beginning with 0x04, got "
+                    + point.length + " bytes beginning with 0x"
+                    + String.format("%02x", point.length == 0 ? 0 : point[0])
+                    + ". A compressed point or a different curve would land here.");
+        }
+        return "0x" + Keys.getAddress(new BigInteger(1, Arrays.copyOfRange(point, 1, 65)));
     }
 
     /** Utility for adapters whose backend returns a 64-byte concatenation rather than two integers. */

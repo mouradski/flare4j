@@ -9,6 +9,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.math.BigInteger;
 import java.util.Arrays;
 
+import org.bouncycastle.asn1.ASN1Encodable;
+import org.bouncycastle.asn1.ASN1Integer;
+import org.bouncycastle.asn1.DERSequence;
+import org.bouncycastle.asn1.sec.SECObjectIdentifiers;
+import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
+import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
+import org.bouncycastle.asn1.x9.X9ObjectIdentifiers;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.web3j.crypto.Credentials;
@@ -287,5 +294,117 @@ class RemoteSignerTest {
         var body = (org.web3j.crypto.transaction.type.Transaction1559) decoded.getTransaction();
 
         assertEquals(114L, body.getChainId());
+    }
+
+    /** A DER signature, encoded the way AWS KMS, GCP KMS and PKCS#11 HSMs return one. */
+    private static byte[] der(BigInteger r, BigInteger s) {
+        try {
+            return new DERSequence(new ASN1Encodable[] {new ASN1Integer(r), new ASN1Integer(s)}).getEncoded();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** A SubjectPublicKeyInfo, the shape a KMS hands back from GetPublicKey. */
+    private static byte[] spki(Credentials credentials) {
+        try {
+            byte[] point = new byte[65];
+            point[0] = 0x04;
+            byte[] xy = Numeric.toBytesPadded(credentials.getEcKeyPair().getPublicKey(), 64);
+            System.arraycopy(xy, 0, point, 1, 64);
+            return new SubjectPublicKeyInfo(
+                            new AlgorithmIdentifier(X9ObjectIdentifiers.id_ecPublicKey, SECObjectIdentifiers.secp256k1),
+                            point)
+                    .getEncoded();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @Test
+    @DisplayName("a DER-returning backend signs identically to a local key")
+    void derBackendMatchesLocalSigning() {
+        // The whole KMS path in one assertion. A backend that answers with DER and a public key,
+        // exactly as AWS and GCP do, must produce byte-identical output to signing locally.
+        Credentials credentials = ephemeral();
+        RemoteSecp256k1Signer kmsLike = new RemoteSecp256k1Signer() {
+            @Override
+            public String address() {
+                return addressFromDerPublicKey(spki(credentials));
+            }
+
+            @Override
+            protected BigInteger[] signHash(byte[] hash32) {
+                ECDSASignature signature = credentials.getEcKeyPair().sign(hash32);
+                return decodeDerSignature(der(signature.r, signature.s));
+            }
+        };
+
+        assertEquals(credentials.getAddress().toLowerCase(), kmsLike.address().toLowerCase());
+        assertArrayEquals(
+                CredentialsSigner.of(credentials).sign(sampleTransaction(), 114L),
+                kmsLike.sign(sampleTransaction(), 114L));
+    }
+
+    @Test
+    @DisplayName("DER components keep their value whatever their encoded length")
+    void derLengthVaries() {
+        // A DER INTEGER drops leading zero bytes and gains one back when the high bit is set, so a
+        // secp256k1 signature is 70 to 72 bytes. Slicing r out at a fixed offset works most of the
+        // time and silently produces a wrong signature the rest — the worst possible failure rate.
+        BigInteger small = BigInteger.valueOf(1);
+        BigInteger highBit = new BigInteger("ff".repeat(32), 16).shiftRight(1).add(BigInteger.ONE);
+
+        assertArrayEquals(new BigInteger[] {small, small}, RemoteSecp256k1Signer.decodeDerSignature(der(small, small)));
+        assertArrayEquals(
+                new BigInteger[] {highBit, small}, RemoteSecp256k1Signer.decodeDerSignature(der(highBit, small)));
+        assertTrue(der(highBit, highBit).length > der(small, small).length);
+    }
+
+    @Test
+    @DisplayName("a malformed DER signature is refused rather than misread")
+    void malformedDerIsRefused() {
+        for (byte[] bad : new byte[][] {
+            null,
+            new byte[0],
+            new byte[] {0x01, 0x02, 0x03},
+            // A SEQUENCE of one INTEGER: structurally valid DER, wrong shape for a signature.
+            derOf(new ASN1Integer(BigInteger.ONE))
+        }) {
+            assertThrows(Flare4jException.class, () -> RemoteSecp256k1Signer.decodeDerSignature(bad));
+        }
+    }
+
+    private static byte[] derOf(ASN1Encodable... elements) {
+        try {
+            return new DERSequence(elements).getEncoded();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @Test
+    @DisplayName("the address is derived from the key, never configured beside it")
+    void addressComesFromThePublicKey() {
+        Credentials credentials = ephemeral();
+        assertEquals(
+                credentials.getAddress().toLowerCase(),
+                RemoteSecp256k1Signer.addressFromDerPublicKey(spki(credentials)).toLowerCase());
+    }
+
+    @Test
+    @DisplayName("a public key that is not an uncompressed secp256k1 point is refused")
+    void nonUncompressedPublicKeyIsRefused() {
+        Credentials credentials = ephemeral();
+        byte[] valid = spki(credentials);
+
+        // Flip the 0x04 marker: a compressed point, or another curve, would land here.
+        byte[] compressedMarker = valid.clone();
+        compressedMarker[compressedMarker.length - 65] = 0x02;
+
+        assertThrows(Flare4jException.class, () -> RemoteSecp256k1Signer.addressFromDerPublicKey(compressedMarker));
+        assertThrows(Flare4jException.class, () -> RemoteSecp256k1Signer.addressFromDerPublicKey(null));
+        assertThrows(Flare4jException.class, () -> RemoteSecp256k1Signer.addressFromDerPublicKey(new byte[0]));
+        assertThrows(Flare4jException.class, () -> RemoteSecp256k1Signer.addressFromDerPublicKey(new byte[] {1, 2, 3}));
     }
 }

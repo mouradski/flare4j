@@ -43,6 +43,8 @@ client, and anything can be broadcast through it.
 | `flare4j-core` | Network configuration, RPC client, amount conversions |
 | `flare4j-ftso` | Flare Time Series Oracle client — price feeds |
 | `flare4j-fdc` | Flare Data Connector client — attestations and Merkle proofs |
+| `flare4j-aws-kms` | Sign with a key held in AWS KMS — optional |
+| `flare4j-gcp-kms` | Sign with a key held in Google Cloud KMS — optional |
 | `flare4j-examples` | Runnable examples, not published |
 
 ## Networks
@@ -136,6 +138,25 @@ TransactionReceipt receipt = tx.sendAndAwait(call, Duration.ofMinutes(2));
 If the response to a broadcast is ever lost, a `BroadcastUncertainException` carries the hash — poll
 it rather than resending, because resending would execute the call twice.
 
+Keeping the key out of the process entirely. Both modules are optional, and both are one class on
+top of `RemoteSecp256k1Signer`, which handles the parts that break silently:
+
+```java
+FlareSigner signer = AwsKmsSigner.of(KmsClient.create(), "alias/flare-treasury");
+// or
+FlareSigner signer = GcpKmsSigner.of(client, "projects/…/cryptoKeyVersions/1");
+```
+
+Any other backend — an HSM, a custody provider, a Vault plugin — is the same shape: extend
+`RemoteSecp256k1Signer`, hand the backend a 32-byte digest, return the `(r, s)` it produced.
+
+Two things are handled there rather than by you, because both fail quietly. An ECDSA signature is
+`(r, s)` and Ethereum needs `(r, s, v)`; the recovery id has to be found by trying both and keeping
+the one that recovers to the address the signer claims. And since EIP-2 only a lower-half `s` is
+accepted, so an upper-half one must be flipped **together with** the recovery bit — doing only the
+first yields a well-formed signature for the wrong address. AWS returns whichever half it landed on;
+Google always normalises. The same code handles both without being told which it is talking to.
+
 ## Design rules
 
 - **No hardcoded contract addresses.** Everything resolves through the ContractRegistry at runtime.
@@ -184,8 +205,9 @@ mvn verify -Pintegration
 5. ~~FDC proofs from the Data Availability Layer, verified locally and on chain~~ — done
 6. ~~Transaction signing through a caller-supplied signer~~ — done
 7. ~~FTSO anchor feeds with Merkle proof verification~~ — done
-8. Publication to Maven Central
-9. A `quarkus-flare` extension on top
+8. ~~Remote signing through AWS KMS and Google Cloud KMS~~ — done
+9. Publication to Maven Central
+10. A `quarkus-flare` extension on top
 
 ## Contributing
 
