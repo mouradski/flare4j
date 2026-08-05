@@ -1,0 +1,245 @@
+package dev.mouradski.flare4j.core;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.math.BigInteger;
+import java.util.Arrays;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.web3j.crypto.Credentials;
+import org.web3j.crypto.ECDSASignature;
+import org.web3j.crypto.ECKeyPair;
+import org.web3j.crypto.Keys;
+import org.web3j.crypto.RawTransaction;
+import org.web3j.crypto.Sign;
+import org.web3j.crypto.SignedRawTransaction;
+import org.web3j.crypto.TransactionDecoder;
+import org.web3j.utils.Numeric;
+
+/**
+ * The remote signing base class, exercised against a simulated backend.
+ *
+ * <p>No vault, no KMS, no network. The backend here is a locally generated key that returns only
+ * {@code (r, s)} — exactly what a real one gives back, and exactly what makes the two traps this
+ * class exists for reachable.
+ */
+class RemoteSignerTest {
+
+    private static final BigInteger CURVE_ORDER = Sign.CURVE_PARAMS.getN();
+
+    private static Credentials ephemeral() {
+        try {
+            return Credentials.create(Keys.createEcKeyPair());
+        } catch (Exception e) {
+            throw new IllegalStateException("could not generate a throwaway key", e);
+        }
+    }
+
+    private static RawTransaction sampleTransaction() {
+        return RawTransaction.createTransaction(
+                114L,
+                BigInteger.valueOf(7),
+                BigInteger.valueOf(21_000),
+                "0x000000000000000000000000000000000000dead",
+                BigInteger.valueOf(1),
+                "0x",
+                BigInteger.valueOf(150_000_000_000L),
+                BigInteger.valueOf(1_150_000_000_000L));
+    }
+
+    /** A backend that behaves like a well-mannered HSM: returns (r, s) and nothing else. */
+    private static class SimulatedBackend extends RemoteSecp256k1Signer {
+        private final ECKeyPair keyPair;
+        private final boolean forceUpperHalfS;
+        private final String claimedAddress;
+
+        SimulatedBackend(Credentials credentials, boolean forceUpperHalfS, String claimedAddress) {
+            this.keyPair = credentials.getEcKeyPair();
+            this.forceUpperHalfS = forceUpperHalfS;
+            this.claimedAddress = claimedAddress;
+        }
+
+        @Override
+        public String address() {
+            return claimedAddress;
+        }
+
+        @Override
+        protected BigInteger[] signHash(byte[] hash32) {
+            assertEquals(32, hash32.length, "the backend must always receive a 32-byte digest");
+            ECDSASignature signature = keyPair.sign(hash32);
+            BigInteger s = forceUpperHalfS ? CURVE_ORDER.subtract(signature.s) : signature.s;
+            return new BigInteger[] {signature.r, s};
+        }
+    }
+
+    @Test
+    @DisplayName("a remote signature is byte-identical to a locally signed one")
+    void parityWithLocalSigning() {
+        // The decisive test. web3j signs deterministically, so if the recovery id is recovered
+        // correctly the two paths must produce exactly the same bytes. Any mistake in v, in the
+        // encoding or in the digest shows up as a difference here.
+        Credentials credentials = ephemeral();
+        FlareSigner local = CredentialsSigner.of(credentials);
+        FlareSigner remote = new SimulatedBackend(credentials, false, credentials.getAddress());
+
+        assertArrayEquals(
+                local.sign(sampleTransaction(), 114L),
+                remote.sign(sampleTransaction(), 114L),
+                "a key held remotely must produce the same transaction as one held locally");
+    }
+
+    @Test
+    @DisplayName("an upper-half s is normalised, and the recovery id flipped with it")
+    void upperHalfSIsHandled() throws Exception {
+        // The trap that matters most, because it fails quietly. (r, s) and (r, n - s) are both
+        // valid ECDSA; Ethereum rejects the upper form since EIP-2. Normalising s without flipping
+        // the recovery bit yields a signature that passes every superficial check and recovers to
+        // the wrong address.
+        Credentials credentials = ephemeral();
+        FlareSigner remote = new SimulatedBackend(credentials, true, credentials.getAddress());
+
+        byte[] signed = remote.sign(sampleTransaction(), 114L);
+        SignedRawTransaction decoded = (SignedRawTransaction) TransactionDecoder.decode(Numeric.toHexString(signed));
+
+        assertEquals(credentials.getAddress().toLowerCase(), decoded.getFrom().toLowerCase());
+    }
+
+    @Test
+    @DisplayName("the normalised signature is the same one a local signer would produce")
+    void normalisationConverges() {
+        // Both halves describe the same signature, so once normalised they must coincide with what
+        // local signing gives — web3j canonicalises too.
+        Credentials credentials = ephemeral();
+        FlareSigner local = CredentialsSigner.of(credentials);
+        FlareSigner upperHalf = new SimulatedBackend(credentials, true, credentials.getAddress());
+
+        assertArrayEquals(local.sign(sampleTransaction(), 114L), upperHalf.sign(sampleTransaction(), 114L));
+    }
+
+    @Test
+    @DisplayName("isUpperHalf answers what the class documents")
+    void upperHalfDetection() {
+        BigInteger half = CURVE_ORDER.shiftRight(1);
+        assertFalse(RemoteSecp256k1Signer.isUpperHalf(BigInteger.ONE));
+        assertFalse(RemoteSecp256k1Signer.isUpperHalf(half));
+        assertTrue(RemoteSecp256k1Signer.isUpperHalf(half.add(BigInteger.ONE)));
+        assertTrue(RemoteSecp256k1Signer.isUpperHalf(CURVE_ORDER.subtract(BigInteger.ONE)));
+    }
+
+    @Test
+    @DisplayName("a backend signing with a different key than the signer claims is caught")
+    void mismatchedKeyIsCaught() {
+        // The realistic misconfiguration: the vault path points at a key that is not the one the
+        // address belongs to. Without the recovery check this would produce a transaction that
+        // debits a stranger, or is simply rejected with no explanation.
+        Credentials signingKey = ephemeral();
+        Credentials otherAccount = ephemeral();
+        FlareSigner confused = new SimulatedBackend(signingKey, false, otherAccount.getAddress());
+
+        Flare4jException e = assertThrows(Flare4jException.class, () -> confused.sign(sampleTransaction(), 114L));
+        assertTrue(e.getMessage().contains("does not recover to"));
+        assertTrue(e.getMessage().contains("Nothing was broadcast"));
+    }
+
+    @Test
+    @DisplayName("r and s returned the wrong way round are caught rather than broadcast")
+    void swappedComponentsAreCaught() {
+        Credentials credentials = ephemeral();
+        RemoteSecp256k1Signer swapped = new RemoteSecp256k1Signer() {
+            @Override
+            public String address() {
+                return credentials.getAddress();
+            }
+
+            @Override
+            protected BigInteger[] signHash(byte[] hash32) {
+                ECDSASignature signature = credentials.getEcKeyPair().sign(hash32);
+                return new BigInteger[] {signature.s, signature.r};
+            }
+        };
+        assertThrows(Flare4jException.class, () -> swapped.sign(sampleTransaction(), 114L));
+    }
+
+    @Test
+    @DisplayName("a malformed answer from the backend is refused")
+    void malformedBackendAnswers() {
+        Credentials credentials = ephemeral();
+        for (BigInteger[] answer : new BigInteger[][] {
+            null,
+            new BigInteger[] {BigInteger.ONE},
+            new BigInteger[] {null, BigInteger.ONE},
+            new BigInteger[] {BigInteger.ZERO, BigInteger.ONE},
+            new BigInteger[] {BigInteger.ONE, CURVE_ORDER}
+        }) {
+            RemoteSecp256k1Signer broken = new RemoteSecp256k1Signer() {
+                @Override
+                public String address() {
+                    return credentials.getAddress();
+                }
+
+                @Override
+                protected BigInteger[] signHash(byte[] hash32) {
+                    return answer;
+                }
+            };
+            assertThrows(
+                    Flare4jException.class,
+                    () -> broken.sign(sampleTransaction(), 114L),
+                    "expected refusal for " + Arrays.toString(answer));
+        }
+    }
+
+    @Test
+    @DisplayName("a 64-byte concatenation splits into r and s")
+    void rawSignatureSplitting() {
+        // Several backends return the two halves glued together rather than as numbers.
+        byte[] raw = new byte[64];
+        raw[31] = 5;
+        raw[63] = 9;
+        BigInteger[] split = RemoteSecp256k1Signer.splitRawSignature(raw);
+        assertEquals(BigInteger.valueOf(5), split[0]);
+        assertEquals(BigInteger.valueOf(9), split[1]);
+
+        assertThrows(Flare4jException.class, () -> RemoteSecp256k1Signer.splitRawSignature(new byte[63]));
+        assertThrows(Flare4jException.class, () -> RemoteSecp256k1Signer.splitRawSignature(null));
+    }
+
+    @Test
+    @DisplayName("an invalid claimed address is refused before the backend is called")
+    void invalidClaimedAddress() {
+        Credentials credentials = ephemeral();
+        FlareSigner bad = new SimulatedBackend(credentials, false, "not-an-address");
+        assertThrows(Flare4jException.class, () -> bad.sign(sampleTransaction(), 114L));
+    }
+
+    @Test
+    @DisplayName("printing a remote signer reveals only the public address")
+    void toStringRevealsNothingElse() {
+        Credentials credentials = ephemeral();
+        FlareSigner remote = new SimulatedBackend(credentials, false, credentials.getAddress());
+        String printed = remote.toString();
+
+        assertTrue(printed.contains(credentials.getAddress()));
+        assertFalse(printed.contains(credentials.getEcKeyPair().getPrivateKey().toString()));
+        assertFalse(printed.contains(credentials.getEcKeyPair().getPrivateKey().toString(16)));
+    }
+
+    @Test
+    @DisplayName("the transaction still binds its chain id when signed remotely")
+    void chainIdSurvivesRemoteSigning() throws Exception {
+        Credentials credentials = ephemeral();
+        FlareSigner remote = new SimulatedBackend(credentials, false, credentials.getAddress());
+
+        byte[] signed = remote.sign(sampleTransaction(), 114L);
+        SignedRawTransaction decoded = (SignedRawTransaction) TransactionDecoder.decode(Numeric.toHexString(signed));
+        var body = (org.web3j.crypto.transaction.type.Transaction1559) decoded.getTransaction();
+
+        assertEquals(114L, body.getChainId());
+    }
+}
