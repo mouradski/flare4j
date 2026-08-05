@@ -6,10 +6,9 @@ runtime contract resolution, without leaving the JVM.
 [![build](https://github.com/mouradski/flare4j/actions/workflows/build.yml/badge.svg)](https://github.com/mouradski/flare4j/actions/workflows/build.yml)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 
-> **Status: early.** Contract resolution, FTSO price feeds, WNat and FDC proof verification work and
-> are verified against the live Coston2 testnet. Transaction signing exists but has not been
-> exercised end-to-end on a funded account yet. Not published to Maven Central. Expect the API to
-> move.
+> **Status: early.** Contract resolution, FTSO price feeds and anchor proofs, WNat, FDC proof
+> verification and transaction signing all work and are verified against the live Coston2 testnet —
+> including a real signed transaction. Not published to Maven Central. Expect the API to move.
 
 ## Why
 
@@ -163,8 +162,8 @@ mvn verify -Pintegration
 2. ~~FTSO block-latency feeds and typed feed ids~~ — done
 3. ~~WNat reads and delegation~~ — done
 4. ~~FDC rounds, Merkle verification, fees~~ — done
-5. Transaction signing — written, pending end-to-end validation
-6. FTSO anchor feeds with Merkle proof verification
+5. ~~Transaction signing through a caller-supplied signer~~ — done
+6. ~~FTSO anchor feeds with Merkle proof verification~~ — done
 7. Publication to Maven Central
 8. A `quarkus-flare` extension on top
 
