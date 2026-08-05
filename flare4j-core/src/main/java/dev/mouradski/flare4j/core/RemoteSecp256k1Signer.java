@@ -105,7 +105,16 @@ public abstract class RemoteSecp256k1Signer implements FlareSigner {
     private Sign.SignatureData withRecoveryId(ECDSASignature signature, byte[] hash) {
         String expected = normalise(address());
         for (int recId = 0; recId < 2; recId++) {
-            BigInteger publicKey = Sign.recoverFromSignature(recId, signature, hash);
+            BigInteger publicKey;
+            try {
+                publicKey = Sign.recoverFromSignature(recId, signature, hash);
+            } catch (RuntimeException e) {
+                // r is treated as the x coordinate of a curve point. Roughly half of all values are
+                // not on secp256k1 at all, and Bouncy Castle answers those by throwing "Invalid
+                // point compression" rather than returning null. A backend that returned nonsense
+                // must still be refused in this class's own terms, not in Bouncy Castle's.
+                continue;
+            }
             if (publicKey == null) {
                 continue;
             }

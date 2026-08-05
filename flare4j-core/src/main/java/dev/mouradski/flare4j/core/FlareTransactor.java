@@ -155,10 +155,16 @@ public final class FlareTransactor {
      * <p>A receipt whose status is not {@code 0x1} means the transaction was mined and reverted: the
      * fee is spent and the effect did not happen.
      *
-     * @throws BroadcastUncertainException on timeout. The transaction may still be mined, so this is
-     *     unknown rather than failed, and it carries the hash to poll. It is deliberately a distinct
-     *     type from the refusals that never signed anything, so a blanket retry on
-     *     {@link Flare4jException} cannot resend it.
+     * <p>Once the transaction is out, a failure to <em>read</em> the receipt is absorbed and polling
+     * continues to the deadline. A rate limit or a gateway 502 says nothing about what the network
+     * did, and reporting it as {@link RpcException} — which everywhere else in this SDK marks an
+     * idempotent read worth retrying — would invite a retry that broadcasts a second time.
+     *
+     * @throws BroadcastUncertainException on timeout, including a timeout spent unable to reach the
+     *     endpoint at all. The transaction may still be mined, so this is unknown rather than
+     *     failed, and it carries the hash to poll. It is deliberately a distinct type from the
+     *     refusals that never signed anything, so a blanket retry on {@link Flare4jException} cannot
+     *     resend it.
      */
     public TransactionReceipt sendAndAwait(UnsignedCall call, Duration timeout) {
         if (timeout == null || timeout.isNegative() || timeout.isZero()) {
@@ -167,8 +173,22 @@ public final class FlareTransactor {
         String hash = send(call);
         Instant deadline = Instant.now().plus(timeout);
 
+        // Past this line the transaction is on the network, so a failure to *read* is not a reason
+        // to stop and must never surface as RpcException — that is this SDK's signal for an
+        // idempotent read worth retrying, and retrying here means broadcasting a second time.
+        RpcException lastReadFailure = null;
+
         while (Instant.now().isBefore(deadline)) {
-            Optional<TransactionReceipt> receipt = receiptOf(hash);
+            Optional<TransactionReceipt> receipt;
+            try {
+                receipt = receiptOf(hash);
+            } catch (RpcException e) {
+                // A rate limit, a gateway 502, a reset. It says nothing about the transaction, so
+                // keep asking until the deadline rather than turning a hiccup into an answer.
+                lastReadFailure = e;
+                sleep(Duration.ofSeconds(2));
+                continue;
+            }
             if (receipt.isPresent()) {
                 TransactionReceipt r = receipt.get();
                 if (!isSucceeded(r)) {
@@ -179,7 +199,14 @@ public final class FlareTransactor {
             }
             sleep(Duration.ofSeconds(2));
         }
-        throw new BroadcastUncertainException(hash, "no receipt within " + timeout, null);
+
+        // Distinguish a slow transaction from an endpoint that could not be asked. Both leave the
+        // outcome unknown, but only one of them is worth pointing at.
+        String detail = lastReadFailure == null
+                ? "no receipt within " + timeout
+                : "no receipt within " + timeout + ", and reading it kept failing (" + lastReadFailure.getMessage()
+                        + "), so the endpoint may be the problem rather than the transaction";
+        throw new BroadcastUncertainException(hash, detail, lastReadFailure);
     }
 
     /**

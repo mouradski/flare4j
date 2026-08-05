@@ -147,6 +147,52 @@ class RemoteSignerTest {
         assertTrue(e.getMessage().contains("Nothing was broadcast"));
     }
 
+    /**
+     * {@code r} is read as the x coordinate of a curve point, and about half of all values are not
+     * on secp256k1. Bouncy Castle answers those by throwing rather than returning null, so both
+     * halves of that coin have to be pinned — otherwise the test passes or fails depending on the
+     * key it happened to generate.
+     */
+    private static RemoteSecp256k1Signer backendReturning(BigInteger r, BigInteger s, String address) {
+        return new RemoteSecp256k1Signer() {
+            @Override
+            public String address() {
+                return address;
+            }
+
+            @Override
+            protected BigInteger[] signHash(byte[] hash32) {
+                return new BigInteger[] {r, s};
+            }
+        };
+    }
+
+    @Test
+    @DisplayName("an r that is not even on the curve is refused in this SDK's own terms")
+    void offCurveRIsRefusedCleanly() {
+        // x = 5 has no y on secp256k1: 5^3 + 7 is a quadratic non-residue mod p. Recovery cannot be
+        // attempted at all, and the caller must still be told what happened and that nothing went
+        // out — not handed "Invalid point compression" from a curve library three layers down.
+        Credentials credentials = ephemeral();
+        FlareSigner offCurve =
+                backendReturning(BigInteger.valueOf(5), BigInteger.valueOf(42), credentials.getAddress());
+
+        Flare4jException e = assertThrows(Flare4jException.class, () -> offCurve.sign(sampleTransaction(), 114L));
+        assertTrue(e.getMessage().contains("Nothing was broadcast"));
+    }
+
+    @Test
+    @DisplayName("an r that is on the curve but belongs to another key is refused too")
+    void onCurveButWrongKeyIsRefused() {
+        // x = 1 is a real point, so recovery succeeds and returns a public key — just not the one
+        // claimed. This is the other half of the coin, and it must fail the same way.
+        Credentials credentials = ephemeral();
+        FlareSigner wrong = backendReturning(BigInteger.ONE, BigInteger.valueOf(42), credentials.getAddress());
+
+        Flare4jException e = assertThrows(Flare4jException.class, () -> wrong.sign(sampleTransaction(), 114L));
+        assertTrue(e.getMessage().contains("does not recover to"));
+    }
+
     @Test
     @DisplayName("r and s returned the wrong way round are caught rather than broadcast")
     void swappedComponentsAreCaught() {
